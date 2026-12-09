@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Doral · Tests &amp; Quizzes · Z-Math</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,600;0,800;1,400&display=swap" rel="stylesheet">
+</head><body>
+<div class="zt"><a href="../">← Z-Math: all courses</a></div>
+<header class="zh"><div class="w"><p class="k">Z-Math · Science</p><h1>Doral</h1><p>Review and test/quiz prep for Doral AP Physics, fully solved step by step, with study guides, practice problems, multiple choice and study decks.</p></div></header>
+<main class="zm">
+<h2 class="zt2">Choose a course</h2>
+<p class="zsub">Review and test/quiz prep for every unit, in the Doral style: the same kind of problems, VAR lists and step-by-step solutions.</p>
+<div class="zgrid">
+<a class="zu" href="ap-physics-1/" style="--c:#c2571a"><b>AP Physics 1</b><span>All 8 units: 52 review and test/quiz prep assessments</span></a>
+<a class="zu" href="ap-physics-2/" style="--c:#c2571a"><b>AP Physics 2</b><span>All 7 units (9–15): 33 review and test/quiz prep assessments</span></a>
+<a class="zu" href="ap-physics-c-mechanics/" style="--c:#3d4fb5"><b>AP Physics C: Mechanics</b><span>All 7 units (1–7): 28 review and test/quiz prep assessments with full calculus solutions</span></a>
+<a class="zu" href="ap-physics-c-em/" style="--c:#3d4fb5"><b>AP Physics C: E&amp;M</b><span>All 6 units (8–13): 24 review and test/quiz prep assessments with full calculus solutions</span></a>
+<a class="zu" href="ap-precalculus/" style="--c:#0f7a6c"><b>AP Precalculus</b><span>Unit 3 Polar Functions: handouts with keys, quiz and study deck</span></a>
+</div>
+<div class="zcard"><b>How each assessment page works</b>: take the assessment on paper, check the step-by-step solutions, read the study guide (it links into the Z-Physics books), then practice with new problems, multiple choice and the study deck.</div>
+</main>
+<footer class="zq" style="max-width:860px;margin:28px auto 0;padding:16px 16px 44px;text-align:center;border-top:3px double currentColor;font-style:italic;font-size:16px;line-height:1.5">
+  <b style="font-style:normal">Created and maintained by Zogovic.</b><br>
+  Practice the way you will be tested, and the test becomes one more practice.
+</footer>
+
+<script src="../physics/core.js"></script>
+<script>document.documentElement.style.setProperty("--c","#c2571a");</script>
+<script>(function(){ var NS="https://abacus.jasoncameron.dev/hit/kzogovic.github.io/", K="doral";
+ function hit(k){ try{ fetch(NS+k).catch(function(){}); }catch(e){} }
+ function once(flag,k){ try{ if(!sessionStorage.getItem(flag)){ sessionStorage.setItem(flag,"1"); hit(k); } }catch(e){ hit(k); } }
+ if(K!=="hub") once("zmVisit-"+K+"-all","zmath-visits"); if(K!=="hub") once("zmVisit-"+K,"book-"+K+"-visits");
+ var acc=0,last=Date.now(),act=Date.now();
+ ["pointerdown","keydown","scroll","touchstart","mousemove"].forEach(function(e){ addEventListener(e,function(){act=Date.now();},{passive:true}); });
+ setInterval(function(){ var n=Date.now(); if(document.visibilityState==="visible"&&n-act<120000) acc+=(n-last)/1000; last=n;
+   if(acc>=60){ acc-=60; setTimeout(function(){ hit("zmath-minutes"); if(K!=="hub") hit("book-"+K+"-minutes"); },Math.random()*8000); } },10000);
+})();</script>
+</body></html>

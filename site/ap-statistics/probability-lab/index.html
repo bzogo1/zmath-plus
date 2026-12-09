@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Probability study lab · Unit 4 · Z-AP Statistics</title>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,800;1,400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#faf8f4;--ink:#111;--soft:#555;--card:#fff;--line:#cfcac0;--acc:#b03a2e;--ok:#1f6b3e;--bad:#b03a2e;--amb:#b07d10;--fs:18px;
+--ca:#f2b8a8;--cb:#a9d8c6;--cab:#c9a3d6;--cn:#e3ded3;--hl:#fbe1da;--den:#e6eef9}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:var(--fs)/1.5 'EB Garamond',Georgia,'Times New Roman',serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:'EB Garamond',Georgia,serif;font-weight:800;line-height:1.15;margin:0;text-wrap:balance}
+a{color:inherit}
+.wrap{max-width:1060px;margin:0 auto;padding:0 max(4vw,14px)}
+.hero{padding:26px 0 14px;border-bottom:3px solid var(--acc)}
+.hero .back{color:var(--acc);font-weight:600;font-size:16px;text-decoration:none}
+.hero .back:hover{text-decoration:underline}
+.hero .kick{text-transform:uppercase;letter-spacing:.3em;font-size:13px;color:var(--acc);margin:14px 0 2px}
+.hero h1{font-size:clamp(30px,4.4vw,44px);color:var(--acc);margin:0 0 6px}
+.hero p{margin:0;max-width:80ch;font-style:italic;color:#333}
+.nav{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);padding:6px 0}
+.nav .wrap{display:flex;flex-wrap:nowrap;gap:4px;align-items:center;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px}
+.nav a{white-space:nowrap;flex:none;font-size:15.5px;font-weight:600;text-decoration:none;color:var(--acc);border:1px solid transparent;padding:1px 8px}
+.nav a:hover{border-color:var(--acc)}
+.nav a.hot{border-color:var(--acc)}
+.nav .sz{margin-left:auto;display:flex;gap:4px;flex:none}
+.nav .sz button{font:600 15px 'EB Garamond',serif;border:1px solid var(--line);background:#fff;color:var(--ink);min-width:36px;min-height:30px;cursor:pointer}
+.box{background:#fff;border-top:1px solid var(--ink);padding:18px 0 8px;margin:22px 0;scroll-margin-top:52px}
+.box>h2{font-size:clamp(25px,3.3vw,32px);margin-bottom:4px}
+.box>h2 .num{color:var(--acc);margin-right:8px;font-weight:800}
+.box>h2 .num::after{content:"."}
+.lead{color:var(--soft);font-style:italic;margin:0 0 10px}
+h3{font-size:22px;margin:18px 0 4px;color:var(--acc)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;align-items:start}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.fbox{border-left:3px solid var(--acc);padding:4px 12px;margin:10px 0;background:var(--bg)}
+.fbox .f{font-weight:600;font-size:clamp(18px,2.3vw,21px);margin:2px 0}
+.fbox .w{color:var(--soft);font-style:italic;font-size:16px}
+.tip,.warn{border:1px solid var(--line);padding:8px 12px;margin:10px 0;background:var(--bg)}
+.tip::before{content:"Tip. ";font-weight:800;color:var(--ok)}
+.warn::before{content:"Common mistake. ";font-weight:800;color:var(--acc)}
+.ex{border:1px solid var(--line);padding:8px 14px;margin:10px 0}
+.ex>b:first-child{color:var(--acc)}
+.fig{background:#fff;border:1px solid var(--line);padding:6px;margin:6px 0}
+.fig svg{display:block;width:100%;height:auto}
+.cap{font-size:15.5px;font-style:italic;color:var(--soft);text-align:center;margin:2px 0 0}
+table.t{border-collapse:collapse;margin:8px 0;font-size:17px;max-width:100%}
+.tw{overflow-x:auto}
+table.t td,table.t th{border:1px solid #999;padding:3px 12px;text-align:center}
+table.t th{background:var(--bg);font-weight:600}
+table.t td.hl{background:var(--hl);font-weight:800}
+table.t td.den,table.t th.den{outline:2.5px solid #2b5c9e;outline-offset:-3px}
+table.rules{border-collapse:collapse;width:100%;font-size:17px}
+table.rules td,table.rules th{border:1px solid #bbb;padding:5px 10px;text-align:left;vertical-align:top}
+table.rules th{background:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin:6px 0}
+.ctl label{display:flex;flex-direction:column;font-size:16px;min-width:150px;flex:1}
+.ctl input[type=range]{accent-color:var(--acc);height:28px}
+.ctl input[type=number],.ans-in,select{font:500 17px 'EB Garamond',serif;min-height:36px;border:1px solid #999;background:#fff;color:var(--ink);padding:0 8px}
+button.b{font:600 17px 'EB Garamond',serif;min-height:38px;padding:0 16px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
+button.b.ghost{background:#fff;color:var(--acc)}
+button.b:hover{filter:brightness(.92)}
+button.q{font:600 16px 'EB Garamond',serif;border:1px solid var(--acc);background:#fff;color:var(--acc);padding:2px 10px;cursor:pointer;margin:2px}
+button.q.on{background:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--amb);outline-offset:2px}
+.out{font-size:17px;margin:6px 0;border:1px solid var(--line);background:var(--bg);padding:8px 12px}
+.verdict{font-weight:800}.verdict.y{color:var(--ok)}.verdict.n{color:var(--bad)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:15px;margin:4px 0}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;line-height:1.15;margin:0 3px}
+.fr>span:first-child{border-bottom:1.3px solid currentColor;padding:0 3px}.fr>span:last-child{padding:0 3px}
+.gen{border:1px solid var(--ink);border-left:6px solid var(--acc);padding:12px 16px;margin:14px 0;background:#fff}
+.gen h4{font-size:21px;margin:0 0 6px}
+.gen .tag{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;border:1px solid var(--acc);color:var(--acc);padding:0 6px;margin-right:8px;vertical-align:3px}
+.part{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;border-top:1px dotted #bbb;padding:7px 0}
+.part .pq{font-size:18px}
+.part .pin{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.ans-in{width:130px}
+.mark{font-weight:800;min-width:24px;text-align:center}
+.mark.y{color:var(--ok)}.mark.n{color:var(--bad)}
+.sol{grid-column:1/-1;border-left:3px solid var(--ok);background:#f2f8f4;padding:6px 12px;font-size:17px}
+.score{font-weight:600;font-size:18px;margin:6px 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.how{font-style:italic;color:var(--soft)}
+.toTop{position:fixed;right:14px;bottom:14px;z-index:30;font:600 16px 'EB Garamond',serif;border:1px solid var(--acc);background:#fff;color:var(--acc);padding:6px 12px;cursor:pointer}
+footer{text-align:center;font-style:italic;color:#444;font-size:15px;padding:16px 0 70px;border-top:3px double #111;max-width:860px;margin:20px auto 0}
+svg text{font-family:'EB Garamond',Georgia,serif;fill:#111}
+svg .rg{stroke:#111;stroke-width:1.3;fill:none}
+@media (max-width:600px){.part{grid-template-columns:1fr}.part .pin{justify-content:flex-start}}
+@media print{.nav,.toTop,.ctl,.bar,button{display:none!important}.box{break-inside:avoid}}
+.box>h2.fold{cursor:pointer;display:flex;align-items:baseline;gap:8px}
+.box>h2.fold::after{content:"▾ close";margin-left:auto;font:600 15px 'EB Garamond',serif;color:var(--acc);white-space:nowrap}
+.box.shut>h2.fold::after{content:"▸ open"}
+.box.shut>.bd{display:none}
+.box>h2.fold:hover{color:var(--acc)}
+.upl{text-align:right;margin:10px 0 0;font-size:16px}.upl a{color:var(--acc)}
+.float{position:fixed;right:14px;bottom:14px;z-index:30;display:flex;gap:6px}
+.float a,.float button{font:600 16px 'EB Garamond',serif;border:1px solid var(--acc);background:#fff;color:var(--acc);padding:6px 12px;text-decoration:none;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.float a:hover,.float button:hover{background:var(--acc);color:#fff}
+#openAll{font:600 15px 'EB Garamond',serif;border:1px solid var(--acc);background:#fff;color:var(--acc);padding:1px 10px;cursor:pointer;flex:none}
+@media print{.float,.upl,#openAll{display:none}}
+.toc{margin:20px 0 6px;border:1px solid var(--ink);padding:10px 16px 6px}
+.toc>h2{font-size:24px;margin:0 0 6px}
+.tocg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 22px}
+.toc h3{font-size:17px;margin:6px 0 2px;color:var(--acc);text-transform:uppercase;letter-spacing:.08em}
+.toc ul{list-style:none;margin:0 0 8px;padding:0 0 0 10px;border-left:2px solid var(--line)}
+.toc li a{display:flex;gap:8px;padding:3px 6px;text-decoration:none;font-size:17.5px;color:var(--ink)}
+.toc li a span{color:var(--acc);font-weight:800;min-width:1.4em;text-align:right}
+.toc li a:hover{background:var(--hl)}
+ol.steps{margin:6px 0 10px;padding-left:24px}ol.steps li{margin:4px 0}
+.ctl label span{font-weight:800;color:var(--acc)}
+.box>h2.fold::after{content:none!important}
+.box>h2 .tg{margin-left:auto;font:600 15px 'EB Garamond',serif;border:1px solid var(--acc);background:#fff;color:var(--acc);padding:2px 12px;cursor:pointer;white-space:nowrap;align-self:center}
+.box>h2 .tg:hover{background:var(--acc);color:#fff}
+.upl{display:flex;justify-content:flex-end;gap:12px;align-items:center}
+.upl .tgb{min-height:32px;font-size:15px}
+.mini{border:1px dashed var(--acc);background:#fffaf8;padding:8px 12px;margin:14px 0 4px}
+.mini-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mini-h b{color:var(--acc);font-size:18px;margin-right:4px}
+.mini .gen{margin:10px 0 2px}
+</style></head><body>
+<header class="hero" id="top"><div class="wrap"><a class="back" href="../">← AP Statistics</a> · <a class="back" href="../frqs-probability/">FRQs 1–15</a>
+<p class="kick">Chapter IV · Unit 4</p><h1>Probability study lab: learn it, see it, test yourself</h1>
+<p>Everything in Unit 4 in one place: "and", "or", "not", "given", mutually exclusive vs. independent, two-way tables, Venn diagrams, tree diagrams, at least one, with and without replacement, random variables, binomial and geometric. Every rule has a formula, a picture, a worked example and practice problems that change every time you click.</p></div></header>
+<nav class="nav"><div class="wrap">
+<a href="#map">Which rule?</a><a href="#notation">Symbols</a><a href="#basics">Basics</a><a href="#venn">And / Or</a><a href="#me">Mutually exclusive</a><a href="#table">Two-way tables</a><a href="#cond">Conditional</a><a href="#indep">Independence</a><a href="#mult">Multiplication</a><a href="#tree">Trees</a><a href="#atleast">At least one</a><a href="#rv">Random variables</a><a href="#binom">Binomial &amp; geometric</a><a href="#mistakes">Mistakes</a><a href="#formulas">All formulas</a><a class="hot" href="#practice">Practice generator</a><a class="hot" href="#test">Self-test</a>
+<button type="button" id="openAll">Open all</button><span class="sz"><button data-z="-1" aria-label="Smaller text">A−</button><button data-z="1" aria-label="Bigger text">A+</button></span></div></nav>
+<main class="wrap">
+<nav class="toc" aria-label="Contents"><h2>Contents</h2><div class="tocg"><div><h3>Learn the rules</h3><ul><li><a href="#map"><span>0</span>Which rule do I use?</a></li><li><a href="#notation"><span>1</span>Symbols and words</a></li><li><a href="#basics"><span>2</span>Basics and the complement</a></li><li><a href="#venn"><span>3</span>And, or: the addition rule</a></li><li><a href="#me"><span>4</span>Mutually exclusive</a></li><li><a href="#cond"><span>6</span>Conditional probability</a></li><li><a href="#indep"><span>7</span>Independence</a></li><li><a href="#mult"><span>8</span>Multiplication rule</a></li><li><a href="#atleast"><span>10</span>At least one</a></li></ul></div><div><h3>Tables & diagrams</h3><ul><li><a href="#table"><span>5</span>Two-way tables</a></li><li><a href="#venn"><span>3</span>Venn diagrams + calculator</a></li><li><a href="#indep"><span>7</span>Area model you can drag</a></li><li><a href="#tree"><span>9</span>Tree diagrams + explorer</a></li><li><a href="#mult"><span>8</span>Tree without replacement</a></li></ul></div><div><h3>Random variables & distributions</h3><ul><li><a href="#rv"><span>11</span>Expected value and SD</a></li><li><a href="#rv"><span>11</span>Transforming and combining</a></li><li><a href="#binom"><span>12</span>Binomial</a></li><li><a href="#binom"><span>12</span>Geometric</a></li></ul></div><div><h3>Review, practice & test</h3><ul><li><a href="#mistakes"><span>13</span>Top 12 mistakes</a></li><li><a href="#formulas"><span>14</span>All formulas (printable)</a></li><li><a href="#practice"><span>15</span>Practice generator</a></li><li><a href="#test"><span>16</span>Self-test</a></li></ul></div></div></nav>
+
+<section class="box" id="map"><h2><span class="num">0</span>Which rule do I use? Read the question for these words</h2>
+<p class="lead">Most probability mistakes happen before any math: the wrong rule gets picked. Find the key word, then use its rule.</p>
+<div class="tw"><table class="rules">
+<tr><th>The question says…</th><th>It means</th><th>Rule to use</th><th>Picture</th></tr>
+<tr><td><b>"not"</b>, "fails", "doesn't"</td><td>complement A<sup>C</sup></td><td>P(A<sup>C</sup>) = 1 − P(A)</td><td>everything outside the circle</td></tr>
+<tr><td><b>"and"</b>, "both", "also"</td><td>intersection A ∩ B</td><td>count both from a table; or P(A)·P(B | A); if independent, P(A)·P(B)</td><td>the overlap of two circles</td></tr>
+<tr><td><b>"or"</b>, "either", "at least one of A, B"</td><td>union A ∪ B</td><td>P(A) + P(B) − P(A and B)</td><td>everything inside either circle</td></tr>
+<tr><td><b>"given"</b>, "if", "among", "of those who", "knowing that"</td><td>conditional A | B</td><td>P(A | B) = P(A and B) ÷ P(B)</td><td>shrink the world to B</td></tr>
+<tr><td>"is it <b>independent</b>?"</td><td>does knowing B change P(A)?</td><td>check P(A | B) = P(A)</td><td>shading lines up in an area model</td></tr>
+<tr><td>"<b>mutually exclusive</b>" / "disjoint" / "can't both happen"</td><td>no overlap</td><td>P(A and B) = 0</td><td>circles that don't touch</td></tr>
+<tr><td>"<b>at least one</b>" in n tries</td><td>not "none"</td><td>1 − P(none)</td><td>one branch of a tree vs. all the rest</td></tr>
+<tr><td>two stages / one thing then another / "tests positive"</td><td>sequence</td><td>tree diagram: multiply along branches, add the branches you need</td><td>tree</td></tr>
+<tr><td>"<b>without replacement</b>"</td><td>second draw depends on the first</td><td>change the fraction for the second draw</td><td>tree whose numbers change</td></tr>
+<tr><td>"expected", "on average", "long run"</td><td>mean of a random variable</td><td>E(X) = Σ x·P(x)</td><td>balance point of the histogram</td></tr>
+<tr><td>"exactly k successes in n trials"</td><td>binomial</td><td>ₙC<sub>k</sub> p<sup>k</sup>(1 − p)<sup>n − k</sup></td><td>bars for 0…n</td></tr>
+<tr><td>"first success on trial k"</td><td>geometric</td><td>(1 − p)<sup>k − 1</sup> p</td><td>bars that keep shrinking</td></tr>
+</table></div>
+</section>
+
+<section class="box" id="notation"><h2><span class="num">1</span>Symbols and words</h2>
+<div class="grid4">
+<div class="fbox"><div class="f">P(A)</div><div class="w">probability that event A happens; always between 0 and 1</div></div>
+<div class="fbox"><div class="f">A<sup>C</sup> (or A′)</div><div class="w">"not A", the complement</div></div>
+<div class="fbox"><div class="f">A ∩ B</div><div class="w">"A and B", both happen</div></div>
+<div class="fbox"><div class="f">A ∪ B</div><div class="w">"A or B", at least one of them happens (includes both)</div></div>
+<div class="fbox"><div class="f">A | B</div><div class="w">"A given B": we already know B happened</div></div>
+<div class="fbox"><div class="f">S (sample space)</div><div class="w">the list of all possible outcomes; P(S) = 1</div></div>
+</div>
+<div class="tip">In statistics, "or" is the <b>inclusive</b> or: "senior or plays a sport" includes the seniors who play a sport.</div>
+</section>
+
+<section class="box" id="basics"><h2><span class="num">2</span>Basic rules and the complement</h2>
+<div class="grid2"><div>
+<div class="fbox"><div class="f">0 ≤ P(A) ≤ 1</div><div class="w">0 = impossible, 1 = certain</div></div>
+<div class="fbox"><div class="f">P(A) = (number of outcomes in A) ÷ (total outcomes)</div><div class="w">only when all outcomes are equally likely</div></div>
+<div class="fbox"><div class="f">P(A<sup>C</sup>) = 1 − P(A)</div><div class="w">complement rule</div></div>
+<div class="ex"><b>Example.</b> 37% of drivers speed. P(a driver does not speed) = 1 − 0.37 = <b>0.63</b>.</div>
+<p><b>Law of large numbers:</b> in many, many repetitions, the proportion of times an event happens gets closer and closer to its true probability. It says nothing about the short run: after 5 heads in a row, a fair coin is still 50/50 (no "law of averages").</p>
+</div><div><div class="fig" data-venn='{"shade":["n"],"lab":{"a":"A","n":"Aᶜ is shaded"},"one":true}'></div><p class="cap">The complement is everything in the rectangle outside A.</p></div></div>
+</section>
+
+<section class="box" id="venn"><h2><span class="num">3</span>"And", "or" and the addition rule (Venn diagrams)</h2>
+<p class="lead">A Venn diagram is a rectangle (all outcomes) with circles for events. Four regions: A only, both, B only, neither. They always add to 1.</p>
+<div class="grid4">
+<div><div class="fig" data-venn='{"shade":["ab"]}'></div><p class="cap"><b>A and B</b> (A ∩ B): the overlap</p></div>
+<div><div class="fig" data-venn='{"shade":["a","ab","b"]}'></div><p class="cap"><b>A or B</b> (A ∪ B): anything inside a circle</p></div>
+<div><div class="fig" data-venn='{"shade":["a"]}'></div><p class="cap"><b>A only</b> = P(A) − P(A and B)</p></div>
+<div><div class="fig" data-venn='{"shade":["n"]}'></div><p class="cap"><b>Neither</b> = 1 − P(A or B)</p></div>
+<div><div class="fig" data-venn='{"shade":["a","b"]}'></div><p class="cap"><b>Exactly one</b> = P(A or B) − P(A and B)</p></div>
+<div><div class="fig" data-venn='{"shade":["b","n"]}'></div><p class="cap"><b>Not A</b> = 1 − P(A)</p></div>
+</div>
+<div class="fbox"><div class="f">P(A or B) = P(A) + P(B) − P(A and B)</div><div class="w">General addition rule. Subtract the overlap because adding P(A) and P(B) counts it twice.</div></div>
+<div class="ex"><b>Example (from the class question).</b> 200 students: 90 seniors, 90 play a sport, 30 are seniors who play a sport.<br>P(senior or sport) = 90/200 + 90/200 − 30/200 = 150/200 = <b>0.75</b>.<br>Regions: senior only 60, both 30, sport only 60, neither 50. Check: 60 + 30 + 60 + 50 = 200 ✓</div>
+<h3>Try it: Venn calculator</h3>
+<p>Type any three of your numbers; the diagram fills every region and lists every probability.</p>
+<div class="ctl"><label>P(A)<input type="number" id="vA" value="0.45" step="0.01" min="0" max="1"></label><label>P(B)<input type="number" id="vB" value="0.45" step="0.01" min="0" max="1"></label><label>P(A and B)<input type="number" id="vAB" value="0.15" step="0.01" min="0" max="1"></label></div>
+<div class="grid2"><div class="fig" id="vFig"></div><div class="out" id="vOut"></div></div>
+<div class="warn">Writing P(A or B) = P(A) + P(B) when the events overlap. That only works for mutually exclusive events.</div>
+</section>
+
+<section class="box" id="me"><h2><span class="num">4</span>Mutually exclusive (disjoint) events</h2>
+<div class="grid2"><div>
+<p>Events are <b>mutually exclusive</b> if they <b>cannot happen at the same time</b>: no overlap in the Venn diagram.</p>
+<div class="fbox"><div class="f">P(A and B) = 0</div><div class="w">definition</div></div>
+<div class="fbox"><div class="f">P(A or B) = P(A) + P(B)</div><div class="w">addition rule with nothing to subtract</div></div>
+<div class="ex"><b>Examples.</b> Roll a die: "even" and "5" are mutually exclusive. One student: "junior" and "senior" are mutually exclusive. "Senior" and "plays a sport" are <b>not</b> (30 students are both).</div>
+<p><b>How to justify, two worked answers:</b></p>
+<div class="ex"><b>Mutually exclusive.</b> Roll a die. A = "even" = {2, 4, 6}, B = "roll a 5" = {5}. No outcome is in both, so P(A and B) = <b>0</b>. "A and B are mutually exclusive because P(A and B) = 0: a roll can't be even and a 5 at the same time."<br>Then P(A or B) = 3/6 + 1/6 = <b>4/6 ≈ 0.667</b>.</div>
+<div class="ex"><b>Not mutually exclusive.</b> From the class table: P(senior and sport) = 30/200 = <b>0.15</b>. "Being a senior and playing a sport are not mutually exclusive because P(senior and sport) = 0.15 ≠ 0: 30 students are both."</div>
+<p><b>Template:</b> "A and B are <i>(not)</i> mutually exclusive because P(A and B) = <i>(your number)</i>, which <i>is (is not)</i> 0."</p>
+</div><div><div class="fig" data-venn='{"shade":["a","b","n"],"apart":true,"names":["A: even","B: roll a 5"],"lab":{"a":"2, 4, 6 → 3/6","b":"5 → 1/6","n":"neither: 1, 3 → 2/6"}}'></div><p class="cap">Die example: the circles don't touch, so P(A and B) = 0. All regions add to 3/6 + 1/6 + 2/6 = 1.</p></div></div>
+<h3>Mutually exclusive is NOT the same as independent</h3>
+<div class="tw"><table class="rules"><tr><th></th><th>Mutually exclusive</th><th>Independent</th></tr>
+<tr><td>Meaning</td><td>can't happen together</td><td>one happening doesn't change the chance of the other</td></tr>
+<tr><td>Test</td><td>P(A and B) = 0</td><td>P(A | B) = P(A), or P(A and B) = P(A)·P(B)</td></tr>
+<tr><td>Picture</td><td>separate circles</td><td>area model with even shading</td></tr>
+<tr><td>Rule it simplifies</td><td>addition ("or")</td><td>multiplication ("and")</td></tr></table></div>
+<div class="tip">If P(A) > 0 and P(B) > 0, mutually exclusive events are <b>always dependent</b>: knowing A happened makes P(B) drop to 0. Example: "junior" and "senior" are mutually exclusive, so they are dependent.</div>
+</section>
+
+<section class="box" id="table"><h2><span class="num">5</span>Two-way tables: joint, marginal and conditional</h2>
+<p class="lead">Click a question. The <span style="background:var(--hl);padding:0 4px;font-weight:800">orange</span> cell is the numerator; the <span style="outline:3px solid #2f6fd0;padding:0 4px">blue outline</span> is the denominator (the group you're looking in).</p>
+<div id="twButtons"></div>
+<div class="grid2"><div class="tw" id="twTable"></div><div class="out" id="twOut"></div></div>
+<h3>Three kinds of probability from a table</h3>
+<div class="grid4">
+<div class="fbox"><div class="f">Marginal</div><div class="w">one event: a total ÷ grand total. P(senior) = 90/200</div></div>
+<div class="fbox"><div class="f">Joint ("and")</div><div class="w">one inside cell ÷ grand total. P(senior and sport) = 30/200</div></div>
+<div class="fbox"><div class="f">Conditional ("given")</div><div class="w">inside cell ÷ the total of the given row or column. P(sport | senior) = 30/90</div></div>
+</div>
+<div class="tip">"The <b>given</b> decides the denominator." P(sport | senior) uses the senior row total (90). P(senior | sport) uses the sport column total (90 here too, but usually different). They are different questions.</div>
+</section>
+
+<section class="box" id="cond"><h2><span class="num">6</span>Conditional probability</h2>
+<div class="grid2"><div>
+<div class="fbox"><div class="f">P(A | B) = <span class="fr"><span>P(A and B)</span><span>P(B)</span></span></div><div class="w">"Given B" means B already happened, so B becomes the whole world.</div></div>
+<div class="ex"><b>Example.</b> P(sport | senior) = <span class="fr"><span>P(sport and senior)</span><span>P(senior)</span></span> = <span class="fr"><span>0.15</span><span>0.45</span></span> = <b>0.333</b>. With counts: 30/90.</div>
+<div class="ex"><b>Example with only probabilities.</b> P(A) = 0.5, P(B) = 0.4, P(A and B) = 0.15.<br>P(A | B) = 0.15/0.4 = 0.375; P(B | A) = 0.15/0.5 = 0.30. Not the same!</div>
+<div class="warn">Mixing up P(A | B) and P(B | A). "Probability a senior plays a sport" is P(sport | senior); "probability an athlete is a senior" is P(senior | sport).</div>
+</div><div><div class="fig" data-venn='{"shade":["ab"],"focus":"b"}'></div><p class="cap">Given B: only circle B counts (bold). P(A | B) = overlap ÷ circle B.</p></div></div>
+</section>
+
+<section class="box" id="indep"><h2><span class="num">7</span>Independent events</h2>
+<p class="lead">A and B are <b>independent</b> if knowing that one happened does <b>not</b> change the probability of the other.</p>
+<div class="grid4">
+<div class="fbox"><div class="f">P(A | B) = P(A)</div><div class="w">test 1</div></div>
+<div class="fbox"><div class="f">P(B | A) = P(B)</div><div class="w">test 2</div></div>
+<div class="fbox"><div class="f">P(A and B) = P(A)·P(B)</div><div class="w">test 3 (product rule)</div></div>
+</div>
+<p>All three tests always agree, so show one. If the two numbers are equal, the events are independent; if not, they are not.</p>
+<h3>Why the product rule works: the area model in 4 steps</h3>
+<ol class="steps">
+<li><b>The whole square is everybody.</b> Its total area is 1 (100% of the 200 students).</li>
+<li><b>Cut it into two columns.</b> The column for A is P(A) wide. Seniors are 90 of 200, so the Senior column is <b>0.45</b> of the width.</li>
+<li><b>Shade B inside each column.</b> The height of the shading in column A is <b>P(B | A)</b>: the fraction of the A's who are also B's. 30 of the 90 seniors play a sport, so the shading in the Senior column is <b>1/3</b> of the height.</li>
+<li><b>The “A and B” rectangle = width × height = P(A) × P(B | A).</b> 0.45 × 1/3 = 0.15 = 30/200 ✓. This is the general multiplication rule, and it is <b>always</b> true.</li>
+</ol>
+<div class="fbox"><div class="f">So when can we use P(A) × P(B)?</div><div class="w">Only when the shading has the <b>same height in both columns</b>. Then the height P(B | A) is the same as the overall P(B) (the dashed line), so width × height becomes P(A) × P(B). Same heights = independent. Different heights = not independent.</div></div>
+<div class="grid2">
+<div><div class="fig" data-area='{"pA":0.45,"pBA":0.45,"pBN":0.45,"A":"Senior","B":"Sport","nA":"Junior"}'></div><p class="cap"><b>If the events were independent:</b> 45% of seniors AND 45% of juniors play. Same heights, so P(Senior and Sport) = 0.45 × 0.45 = 0.2025 (about 40 students).</p></div>
+<div><div class="fig" data-area='{"pA":0.45,"pBA":0.3333,"pBN":0.5455,"A":"Senior","B":"Sport","nA":"Junior"}'></div><p class="cap"><b>The real class data:</b> 33% of seniors but 55% of juniors play. Different heights, so the events are <b>not</b> independent, and the real “and” area is 0.45 × 0.333 = 0.15 (30 students), not 0.2025.</p></div>
+</div>
+<h3>Try it: area model</h3>
+<p>Drag the sliders. The <b>width</b> of column A is P(A); the <b>heights</b> of the shading are P(B | A) and P(B | not A). Watch the purple “A and B” rectangle and the check on the right.</p>
+<div class="ctl"><label>Width of column A: P(A) = <span id="aAv"></span><input type="range" id="aA" min="0.1" max="0.9" step="0.05" value="0.45"></label><label>Height of shading in A: P(B | A) = <span id="aBAv"></span><input type="range" id="aBA" min="0" max="1" step="0.05" value="0.35"></label><label>Height of shading in not A: P(B | not A) = <span id="aBNv"></span><input type="range" id="aBN" min="0" max="1" step="0.05" value="0.55"></label></div>
+<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))"><div class="fig" id="aFig"></div><div class="out" id="aOut"></div></div>
+<div class="ex"><b>Write-up template.</b> "P(sport) = 90/200 = 0.45 and P(sport | senior) = 30/90 ≈ 0.333. Because these are not equal, knowing a student is a senior changes the probability that they play a sport, so the events are <b>not independent</b>."</div>
+<div class="warn">Using independence to multiply when the question doesn't say the events are independent. For data from a table, compute from the table.</div>
+<div class="warn">"They are independent because they can both happen" or "dependent because they overlap". Overlap has nothing to do with independence; only the numbers decide.</div>
+</section>
+
+<section class="box" id="mult"><h2><span class="num">8</span>General multiplication rule, with and without replacement</h2>
+<div class="grid2"><div>
+<div class="fbox"><div class="f">P(A and B) = P(A) · P(B | A)</div><div class="w">always true</div></div>
+<div class="fbox"><div class="f">P(A and B) = P(A) · P(B)</div><div class="w">only when independent</div></div>
+<div class="ex"><b>With replacement</b> (or independent trials): a bag has 5 red, 3 blue. Draw, put it back, draw again.<br>P(red, red) = (5/8)(5/8) = 25/64 ≈ <b>0.391</b>.</div>
+<div class="ex"><b>Without replacement:</b> keep the first marble.<br>P(red, red) = (5/8)(4/7) = 20/56 ≈ <b>0.357</b>. The second fraction changes: one red and one marble are gone.<br>P(one of each) = (5/8)(3/7) + (3/8)(5/7) = 30/56 ≈ <b>0.536</b> (two orders!).</div>
+<div class="tip">With a huge population (sampling less than 10% of it), draws without replacement are <i>approximately</i> independent. That's the 10% condition.</div>
+</div><div><div class="fig" data-tree='{"a":"R","ac":"B","b":"R","bc":"B","p":"5/8","pba":"4/7","pbn":"3/7","pc":"3/8","pbac":"5/7","pbnc":"2/7","ends":["RR: 20/56","RB: 15/56","BR: 15/56","BB: 6/56"],"t1":"1st draw","t2":"2nd draw"}'></div><p class="cap">Without replacement: second-draw fractions depend on the first draw.</p></div></div>
+</section>
+
+<section class="box" id="tree"><h2><span class="num">9</span>Tree diagrams and "reverse" conditional probability</h2>
+<div class="grid2"><div>
+<p><b>How to use a tree:</b></p>
+<ol><li>First branches: the first stage, with their probabilities (they add to 1).</li><li>Second branches: conditional probabilities <i>given</i> the first branch (each pair adds to 1).</li><li><b>Multiply along a path</b> to get "and".</li><li><b>Add the paths</b> you need to get "or" / a total.</li><li>For "given" the second event: divide the path you want by the total of the paths that match.</li></ol>
+<div class="fbox"><div class="f">P(A | B) = <span class="fr"><span>P(A and B)</span><span>P(A and B) + P(A<sup>C</sup> and B)</span></span></div><div class="w">reverse conditional (Bayes' rule) from a tree</div></div>
+</div><div><div class="fig" data-tree='{"a":"Has it","ac":"Doesn&#39;t","b":"+","bc":"−","p":"0.02","pba":"0.95","pbn":"0.05","pc":"0.98","pbac":"0.08","pbnc":"0.92","ends":["0.019","0.001","0.0784","0.9016"],"t1":"Condition","t2":"Test"}'></div><p class="cap">Rare condition: P(+) = 0.019 + 0.0784 = 0.0974; P(has it | +) = 0.019 / 0.0974 ≈ 0.195.</p></div></div>
+<h3>Try it: medical test tree</h3>
+<div class="ctl"><label>P(has condition)<input type="range" id="tP" min="0.01" max="0.5" step="0.01" value="0.02"></label><label>P(+ | has it) (sensitivity)<input type="range" id="tS" min="0.5" max="1" step="0.01" value="0.95"></label><label>P(+ | doesn't) (false positive)<input type="range" id="tF" min="0" max="0.3" step="0.01" value="0.08"></label></div>
+<div class="grid2"><div class="fig" id="tFig"></div><div class="out" id="tOut"></div></div>
+<div class="tip">Check with 10,000 imaginary people: the two-way table of counts gives the same answers as the tree and is often easier to explain.</div>
+</section>
+
+<section class="box" id="atleast"><h2><span class="num">10</span>"At least one"</h2>
+<div class="grid2"><div>
+<div class="fbox"><div class="f">P(at least one) = 1 − P(none)</div><div class="w">"at least one" is the complement of "none"</div></div>
+<div class="fbox"><div class="f">P(none in n independent trials) = (1 − p)<sup>n</sup></div><div class="w">p = probability of the event on one trial</div></div>
+<div class="ex"><b>Example.</b> Each flight is late with probability 0.15, independently. In 4 flights:<br>P(at least one late) = 1 − (0.85)<sup>4</sup> = 1 − 0.522 = <b>0.478</b>.</div>
+<div class="warn">Writing 4 × 0.15 = 0.60. Adding probabilities double-counts the times two or more are late (and with 7 flights you'd get more than 1!).</div>
+</div><div><div class="fig" id="alFig"></div><p class="cap">Of all 2⁴ = 16 paths, only "none late" is not "at least one".</p></div></div>
+</section>
+
+<section class="box" id="rv"><h2><span class="num">11</span>Random variables: expected value and standard deviation</h2>
+<div class="grid2"><div>
+<div class="fbox"><div class="f">Valid distribution: 0 ≤ p<sub>i</sub> ≤ 1 and Σp<sub>i</sub> = 1</div></div>
+<div class="fbox"><div class="f">μ<sub>X</sub> = E(X) = Σ x<sub>i</sub> p<sub>i</sub></div><div class="w">long-run average value</div></div>
+<div class="fbox"><div class="f">σ<sub>X</sub> = √( Σ (x<sub>i</sub> − μ)<sup>2</sup> p<sub>i</sub> )</div><div class="w">typical distance from the mean</div></div>
+<div class="ex"><b>Example.</b> A $2 game: win $5 (0.2), $1 (0.3), $0 (0.5). Net gain X = 3, −1, −2.<br>E(X) = 3(0.2) − 1(0.3) − 2(0.5) = <b>−$0.70</b>: on average, players lose 70 cents per game in the long run.<br>σ = √(3.7² · 0.2 + 0.3² · 0.3 + 1.3² · 0.5) = √3.61 = <b>$1.90</b>.</div>
+<p><b>Interpret the mean:</b> "If we played this game many, many times, the average net gain would be about −$0.70 per game."<br><b>Interpret the SD:</b> "The net gain typically varies from the mean of −$0.70 by about $1.90."</p>
+</div><div>
+<h3 style="margin-top:0">Transforming: Y = a + bX</h3>
+<div class="fbox"><div class="f">μ<sub>Y</sub> = a + bμ<sub>X</sub> &nbsp; σ<sub>Y</sub> = |b|σ<sub>X</sub></div><div class="w">adding a constant shifts the center only; multiplying changes center and spread; shape doesn't change</div></div>
+<h3>Combining: X ± Y</h3>
+<div class="fbox"><div class="f">μ<sub>X±Y</sub> = μ<sub>X</sub> ± μ<sub>Y</sub></div><div class="w">always</div></div>
+<div class="fbox"><div class="f">σ<sub>X±Y</sub> = √(σ<sub>X</sub><sup>2</sup> + σ<sub>Y</sub><sup>2</sup>)</div><div class="w">only if X and Y are independent. Variances <b>add</b> even for a difference.</div></div>
+<div class="warn">Adding SDs (3 + 4 = 7) instead of variances (√(9 + 16) = 5), or subtracting variances for X − Y.</div>
+<div class="tip">Calculator: x-values in L1, probabilities in L2, then 1-Var Stats L1, L2 gives μ (x̄) and σ.</div>
+<div class="tip">No n − 1 here: for a random variable, σ = √(Σ(x − μ)²·p). The probabilities do the averaging. Use <b>σx</b> from 1-Var Stats, not Sx.</div>
+</div></div>
+</section>
+
+<section class="box" id="binom"><h2><span class="num">12</span>Binomial and geometric distributions</h2>
+<div class="grid2"><div>
+<h3 style="margin-top:0">Binomial: number of successes in n trials</h3>
+<p><b>BINS:</b> <b>B</b>inary outcomes · <b>I</b>ndependent trials · fixed <b>N</b>umber n · same <b>S</b>uccess probability p.</p>
+<div class="fbox"><div class="f">P(X = k) = ₙC<sub>k</sub> p<sup>k</sup>(1 − p)<sup>n − k</sup></div><div class="w">binompdf(n, p, k)</div></div>
+<div class="fbox"><div class="f">P(X ≤ k) = binomcdf(n, p, k) &nbsp; P(X ≥ k) = 1 − binomcdf(n, p, k − 1)</div></div>
+<div class="fbox"><div class="f">μ = np &nbsp; σ = √(np(1 − p))</div></div>
+<div class="tip">"At least k" uses k − 1 inside the cdf, because the complement of X ≥ k is X ≤ k − 1.</div>
+</div><div>
+<h3 style="margin-top:0">Geometric: trial of the first success</h3>
+<p>Same B, I, S, but <b>no fixed n</b>: keep going until the first success.</p>
+<div class="fbox"><div class="f">P(X = k) = (1 − p)<sup>k − 1</sup> p</div><div class="w">geometpdf(p, k): k − 1 failures, then a success</div></div>
+<div class="fbox"><div class="f">P(X ≤ k) = 1 − (1 − p)<sup>k</sup> &nbsp; P(X > k) = (1 − p)<sup>k</sup></div><div class="w">geometcdf(p, k)</div></div>
+<div class="fbox"><div class="f">μ = 1/p &nbsp; σ = √(1 − p)/p</div></div>
+<div class="ex"><b>Binomial or geometric?</b> "How many of 10 shots go in?" → binomial (n = 10). "How many shots until the first one goes in?" → geometric.</div>
+</div></div>
+<h3>Write-up for full credit</h3>
+<p>Name the distribution and its parameters, then the probability statement, then the answer: "X = number of defective chargers, X ~ Binomial(n = 50, p = 0.03). P(X ≤ 2) = binomcdf(50, 0.03, 2) ≈ 0.811." Never write calculator syntax alone.</p>
+</section>
+
+<section class="box" id="mistakes"><h2><span class="num">13</span>Top 12 mistakes (and the fix)</h2>
+<ol>
+<li>Adding for "or" without subtracting the overlap. → P(A) + P(B) − P(A and B).</li>
+<li>Multiplying for "and" without independence. → Use P(A)·P(B | A) or the table.</li>
+<li>Using the wrong denominator for "given". → The given group is the denominator.</li>
+<li>Mixing up P(A | B) and P(B | A). → Say it in words first.</li>
+<li>Thinking mutually exclusive means independent. → They're opposites (when both P > 0).</li>
+<li>Justifying independence with words only. → Show two numbers and compare them.</li>
+<li>"At least one" by adding. → 1 − P(none).</li>
+<li>Forgetting two orders: "one red and one blue" = RB + BR.</li>
+<li>Not changing the fraction without replacement.</li>
+<li>Adding SDs. → Add variances, then square-root.</li>
+<li>Using binomial when n isn't fixed (that's geometric) or trials aren't independent (check 10%).</li>
+<li>P(X ≥ k) = 1 − binomcdf(n, p, k). → Use k − 1.</li>
+</ol>
+</section>
+
+<section class="box" id="formulas"><h2><span class="num">14</span>All Unit 4 formulas on one page</h2>
+<p class="lead">Print this section (the buttons and menus are hidden when you print).</p>
+<div class="tw"><table class="rules">
+<tr><th>Topic</th><th>Formula</th><th>When</th></tr>
+<tr><td>Probability</td><td>P(A) = favorable ÷ total</td><td>equally likely outcomes</td></tr>
+<tr><td>Complement</td><td>P(A<sup>C</sup>) = 1 − P(A)</td><td>"not"</td></tr>
+<tr><td>Addition</td><td>P(A ∪ B) = P(A) + P(B) − P(A ∩ B)</td><td>"or", always</td></tr>
+<tr><td>Mutually exclusive</td><td>P(A ∩ B) = 0; P(A ∪ B) = P(A) + P(B)</td><td>can't both happen</td></tr>
+<tr><td>Conditional</td><td>P(A | B) = P(A ∩ B) / P(B)</td><td>"given", "among"</td></tr>
+<tr><td>General multiplication</td><td>P(A ∩ B) = P(A)·P(B | A)</td><td>"and", always</td></tr>
+<tr><td>Independence</td><td>P(A | B) = P(A) ⇔ P(A ∩ B) = P(A)·P(B)</td><td>checking / using independence</td></tr>
+<tr><td>Bayes (tree)</td><td>P(A | B) = P(A)P(B | A) / [P(A)P(B | A) + P(A<sup>C</sup>)P(B | A<sup>C</sup>)]</td><td>reverse conditional</td></tr>
+<tr><td>At least one</td><td>1 − (1 − p)<sup>n</sup></td><td>n independent trials</td></tr>
+<tr><td>Expected value</td><td>μ = Σ x p</td><td>discrete random variable</td></tr>
+<tr><td>Standard deviation</td><td>σ = √(Σ (x − μ)² p)</td><td>discrete random variable</td></tr>
+<tr><td>Linear transformation</td><td>μ<sub>a+bX</sub> = a + bμ; σ<sub>a+bX</sub> = |b|σ</td><td>change units, pay rates, etc.</td></tr>
+<tr><td>Sum / difference</td><td>μ<sub>X±Y</sub> = μ<sub>X</sub> ± μ<sub>Y</sub>; σ<sub>X±Y</sub> = √(σ<sub>X</sub>² + σ<sub>Y</sub>²)</td><td>SD rule needs independence</td></tr>
+<tr><td>Binomial</td><td>ₙC<sub>k</sub> p<sup>k</sup>(1 − p)<sup>n−k</sup>; μ = np; σ = √(np(1 − p))</td><td>BINS</td></tr>
+<tr><td>Large counts</td><td>np ≥ 10 and n(1 − p) ≥ 10</td><td>binomial ≈ normal</td></tr>
+<tr><td>10% condition</td><td>n ≤ 0.10N</td><td>sampling without replacement</td></tr>
+<tr><td>Geometric</td><td>(1 − p)<sup>k−1</sup>p; P(X ≤ k) = 1 − (1 − p)<sup>k</sup>; μ = 1/p</td><td>first success</td></tr>
+<tr><td>Combinations</td><td>ₙC<sub>k</sub> = n! / (k!(n − k)!)</td><td>number of ways to choose k of n</td></tr>
+</table></div>
+</section>
+
+<section class="box" id="practice"><h2><span class="num">15</span>Practice generator: new numbers every click</h2>
+<p class="lead">Pick a topic and press <b>New problem</b>. Type answers as decimals (0.375), fractions (3/8) or percents (37.5%). Round to at least 3 decimal places. <b>Check</b> grades each part; <b>Show solution</b> gives the steps and a diagram.</p>
+<div class="bar"><select id="gTopic" aria-label="Topic"></select><button class="b" id="gNew">New problem</button><span class="score" id="gScore"></span><button class="b ghost" id="gReset">Reset score</button></div>
+<div id="gBox"></div>
+</section>
+
+<section class="box" id="test"><h2><span class="num">16</span>Self-test: 8 mixed problems</h2>
+<p class="lead">A fresh test each time. Work on paper, type your answers, then press <b>Grade my test</b>. Solutions appear after grading.</p>
+<div class="bar"><select id="tTopic" aria-label="Test topics"><option value="rules">Probability rules only</option><option value="all">All of Unit 4</option></select><button class="b" id="tNew">Start a new test</button></div>
+<div id="tBox"></div>
+<div class="bar" id="tBar" hidden><button class="b" id="tGrade">Grade my test</button><span class="score" id="tScore"></span></div>
+</section>
+
+</main>
+<div class="float"><a href="../#unit-4">← Unit 4</a><a href="#practice">Practice</a><button type="button" data-top>↑ Top</button></div>
+<footer>Created and maintained by Zogovic · AP Statistics Unit 4. Practice problems are generated in your browser and change every time.</footer>
+<script src="lab.js?v=7"></script>
+<script src="../study-lab/math.js?v=2"></script>
+<script>
+let s=18;try{s=+localStorage.getItem('zfs')||18}catch(e){};const set=()=>{document.documentElement.style.setProperty('--fs',s+'px');try{localStorage.setItem('zfs',s)}catch(e){}};set();
+document.querySelectorAll('.sz button').forEach(b=>b.onclick=()=>{s=Math.max(14,Math.min(24,s+2*b.dataset.z));set()});
+</script>
+</body></html>
