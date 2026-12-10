@@ -1,5 +1,6 @@
 import { readFile, stat } from 'fs/promises';
 import path from 'path';
+import { injectSiteNav } from '../site-nav.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,17 +50,32 @@ function safeJoin(base, ...parts) {
   return resolved;
 }
 
+const CACHE_HEADERS = {
+  'cache-control': 'public, max-age=0, must-revalidate',
+};
+
 async function serveFile(filePath, contentType) {
   const data = await readFile(filePath);
   return new Response(new Uint8Array(data), {
     headers: {
       'content-type': contentType,
-      'cache-control': 'public, max-age=0, must-revalidate',
+      ...CACHE_HEADERS,
     },
   });
 }
 
-async function resolve(slug) {
+async function serveHtml(filePath, pathname) {
+  const data = await readFile(filePath);
+  const html = injectSiteNav(data.toString('utf8'), pathname);
+  return new Response(html, {
+    headers: {
+      'content-type': MIME['.html'],
+      ...CACHE_HEADERS,
+    },
+  });
+}
+
+async function resolve(slug, pathname) {
   const rel = Array.isArray(slug) ? slug.join('/') : slug || '';
   const clean = rel.replace(/^\/+|\/+$/g, '');
 
@@ -85,16 +101,16 @@ async function resolve(slug) {
   for (const c of candidates) {
     const filePath = safeJoin(SITE_DIR, c);
     if (filePath && (await isFile(filePath))) {
-      return serveFile(filePath, MIME['.html']);
+      return serveHtml(filePath, pathname);
     }
   }
 
   return new Response('Not found', { status: 404 });
 }
 
-export async function GET(_request, { params }) {
+export async function GET(request, { params }) {
   const { slug } = await params;
-  return resolve(slug);
+  return resolve(slug, new URL(request.url).pathname);
 }
 
 export async function HEAD(request, context) {

@@ -1,0 +1,751 @@
+/* Z-Math platform store.
+   Accounts are managed by Neon Auth and learning state is stored in Neon Postgres.
+   localStorage is only a cache so the dashboard can paint quickly and course pages
+   can record progress without blocking the UI. Public API: window.ZMStore */
+(function () {
+  'use strict';
+
+  var CACHE = 'zmath:state:v1';
+  var LEGACY_PROGRESS = 'zmath:progress:v1:';
+  var LEGACY_SESSION = 'zmath:session:v1';
+  var LEGACY_ACCOUNTS = 'zmath:accounts:v1';
+
+  var state = {
+    user: null,
+    progress: blankProgress(),
+    settings: { dailyGoal: 20 },
+    ready: false,
+    dirty: false,
+    remoteAvailable: true,
+    saveTimer: null,
+    saving: false,
+    saveAgain: false,
+    initPromise: null,
+    migrationAttempted: false,
+  };
+
+  function blankProgress() {
+    return {
+      version: 1,
+      createdAt: new Date().toISOString(),
+      courses: {},
+      days: {},
+      sessions: [],
+      settings: { dailyGoal: 20 },
+    };
+  }
+
+  function isObject(value) {
+    return value && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  function normalizeProgress(value) {
+    var progress = isObject(value) ? value : blankProgress();
+    progress.version = 1;
+    if (!progress.createdAt) progress.createdAt = new Date().toISOString();
+    progress.courses = isObject(progress.courses) ? progress.courses : {};
+    progress.days = isObject(progress.days) ? progress.days : {};
+    progress.sessions = Array.isArray(progress.sessions) ? progress.sessions : [];
+    progress.settings = isObject(progress.settings) ? progress.settings : { dailyGoal: 20 };
+    if (!progress.settings.dailyGoal) progress.settings.dailyGoal = 20;
+    return progress;
+  }
+
+  function normalizeSettings(value, progress) {
+    var settings = isObject(value) ? value : isObject(progress && progress.settings) ? progress.settings : {};
+    if (!settings.dailyGoal) settings.dailyGoal = (progress && progress.settings && progress.settings.dailyGoal) || 20;
+    return settings;
+  }
+
+  function readJSON(key, fallback) {
+    try {
+      var value = JSON.parse(localStorage.getItem(key));
+      return value == null ? fallback : value;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function writeJSON(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function remove(key) {
+    try { localStorage.removeItem(key); } catch (e) {}
+  }
+
+  function normEmail(email) {
+    return String(email || '').trim().toLowerCase();
+  }
+
+  function dateKey(date) {
+    var d = date || new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function dayKey(offset) {
+    var d = new Date();
+    d.setDate(d.getDate() + offset);
+    return dateKey(d);
+  }
+
+  function nowISO() {
+    return new Date().toISOString();
+  }
+
+  function initials(name) {
+    var parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '?';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function withInitials(user) {
+    if (!user) return null;
+    user.initials = initials(user.name || user.email);
+    return user;
+  }
+
+  function blankState() {
+    state.user = null;
+    state.progress = blankProgress();
+    state.settings = { dailyGoal: 20 };
+    state.progress.settings = state.settings;
+    state.dirty = false;
+  }
+
+  function writeCompatibilitySession() {
+    if (!state.user) {
+      remove(LEGACY_SESSION);
+      return;
+    }
+    writeJSON(LEGACY_SESSION, { email: state.user.email, name: state.user.name, at: nowISO() });
+  }
+
+  function writeCache() {
+    if (!state.user) {
+      remove(CACHE);
+      writeCompatibilitySession();
+      return;
+    }
+    writeJSON(CACHE, {
+      user: state.user,
+      progress: state.progress,
+      settings: state.settings,
+      savedAt: nowISO(),
+    });
+    writeCompatibilitySession();
+  }
+
+  function loadCache() {
+    var cached = readJSON(CACHE, null);
+    if (!cached || !cached.user) return false;
+    state.user = withInitials(cached.user);
+    state.progress = normalizeProgress(cached.progress);
+    state.settings = normalizeSettings(cached.settings, state.progress);
+    state.progress.settings = state.settings;
+    state.dirty = false;
+    writeCompatibilitySession();
+    return true;
+  }
+
+  function clearAuthCaches() {
+    blankState();
+    remove(CACHE);
+    remove(LEGACY_SESSION);
+    remove(LEGACY_ACCOUNTS);
+  }
+
+  function isBlank(progress) {
+    progress = normalizeProgress(progress);
+    return !Object.keys(progress.courses || {}).length &&
+      !Object.keys(progress.days || {}).length &&
+      !(progress.sessions || []).length;
+  }
+
+  async function api(path, options) {
+    options = options || {};
+    options.credentials = 'same-origin';
+    options.headers = Object.assign({ 'content-type': 'application/json' }, options.headers || {});
+    try {
+      var response = await fetch(path, options);
+      var data = null;
+      try { data = await response.json(); } catch (e) {}
+      return { ok: response.ok, status: response.status, data: data };
+    } catch (e) {
+      return { ok: false, status: 0, data: null, networkError: true };
+    }
+  }
+
+  function applyRemote(data) {
+    state.user = withInitials(data.user);
+    state.progress = normalizeProgress(data.progress);
+    state.settings = normalizeSettings(data.settings, state.progress);
+    state.progress.settings = state.settings;
+    state.dirty = false;
+    state.ready = true;
+    state.remoteAvailable = true;
+    writeCache();
+  }
+
+  async function refreshRemote() {
+    var result = await api('/api/state/');
+    if (result.ok && result.data && result.data.user) {
+      applyRemote(result.data);
+      return true;
+    }
+    if (result.status === 401) {
+      clearAuthCaches();
+      state.ready = true;
+      state.remoteAvailable = true;
+      return false;
+    }
+    state.remoteAvailable = false;
+    state.ready = true;
+    return !!state.user;
+  }
+
+  function progressPayload() {
+    return {
+      progress: state.progress,
+      settings: state.settings,
+    };
+  }
+
+  async function flushSave() {
+    if (!state.user || !state.dirty || state.saving) {
+      if (state.dirty && state.saving) state.saveAgain = true;
+      return;
+    }
+    state.saving = true;
+    var result = await api('/api/state/', {
+      method: 'PUT',
+      body: JSON.stringify(progressPayload()),
+    });
+    state.saving = false;
+    if (result.ok) {
+      state.dirty = false;
+      writeCache();
+    } else if (result.status === 401) {
+      clearAuthCaches();
+    }
+    if (state.dirty || state.saveAgain) {
+      state.saveAgain = false;
+      scheduleSave(250);
+    }
+  }
+
+  function scheduleSave(delay) {
+    if (!state.user) return;
+    state.dirty = true;
+    writeCache();
+    if (!state.ready) return;
+    clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(flushSave, delay || 450);
+  }
+
+  function persist() {
+    scheduleSave(450);
+  }
+
+  async function putState(payload) {
+    return api('/api/state/', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async function migrateLegacyProgress(email) {
+    if (state.migrationAttempted) return false;
+    state.migrationAttempted = true;
+    email = normEmail(email || (state.user && state.user.email));
+    if (!email) return false;
+    var key = LEGACY_PROGRESS + email;
+    var legacy = readJSON(key, null);
+    if (!legacy || typeof legacy !== 'object') return false;
+    if (!isBlank(state.progress)) return false;
+    var progress = normalizeProgress(legacy);
+    var settings = normalizeSettings(progress.settings, progress);
+    var result = await putState({ progress: progress, settings: settings });
+    if (!result.ok) return false;
+    remove(key);
+    state.progress = progress;
+    state.settings = settings;
+    state.progress.settings = settings;
+    state.dirty = false;
+    writeCache();
+    return true;
+  }
+
+  async function init() {
+    if (!state.initPromise) {
+      loadCache();
+      state.initPromise = (async function () {
+        var localUser = state.user;
+        var result = await api('/api/state/');
+
+        if (result.ok && result.data && result.data.user) {
+          var sameUser = !localUser || localUser.id === result.data.user.id || normEmail(localUser.email) === normEmail(result.data.user.email);
+          var preferLocal = sameUser && localUser && state.dirty;
+          if (preferLocal) {
+            state.ready = true;
+            state.remoteAvailable = true;
+            writeCache();
+            await flushSave();
+          } else {
+            applyRemote(result.data);
+          }
+          if (state.user) await migrateLegacyProgress();
+          return !!state.user;
+        }
+
+        if (result.status === 401) {
+          clearAuthCaches();
+          state.ready = true;
+          state.remoteAvailable = true;
+          return false;
+        }
+
+        state.remoteAvailable = false;
+        state.ready = true;
+        if (localUser) writeCache();
+        return !!state.user;
+      })();
+    }
+    return state.initPromise;
+  }
+
+  function authError(data, fallback) {
+    if (!data) return fallback;
+    var message = data.message || data.error || data.error_description || '';
+    var code = data.code || '';
+    if (code === 'USER_ALREADY_EXISTS' || /already exists|already registered/i.test(message)) {
+      return 'An account with this email already exists. Sign in instead.';
+    }
+    if (/invalid email or password|invalid credentials/i.test(message)) return 'That email or password does not match.';
+    if (/email.*verified|verify/i.test(message)) return 'Check your email to verify your account, then sign in.';
+    return message || fallback;
+  }
+
+  async function finishAuth(email) {
+    var remote = await refreshRemote();
+    if (remote && email) {
+      var imported = await migrateLegacyProgress(email);
+      if (imported) await refreshRemote();
+    }
+    return remote;
+  }
+
+  async function signUp(name, email, password) {
+    name = String(name || '').trim();
+    email = normEmail(email);
+    password = String(password || '');
+    if (name.length < 2) return { ok: false, error: 'Enter your full name.' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { ok: false, error: 'Enter a valid email address.' };
+    if (password.length < 8) return { ok: false, error: 'Use at least 8 characters for your password.' };
+
+    var result = await api('/api/auth/sign-up/email/', {
+      method: 'POST',
+      body: JSON.stringify({ name: name, email: email, password: password }),
+    });
+    if (!result.ok) return { ok: false, error: authError(result.data, 'The account could not be created.') };
+    var remote = await finishAuth(email);
+    if (!remote) return { ok: false, error: 'The account was created, but the session could not be started. Sign in to continue.' };
+    return { ok: true, user: state.user };
+  }
+
+  async function signIn(email, password, remember) {
+    email = normEmail(email);
+    var result = await api('/api/auth/sign-in/email/', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: email,
+        password: String(password || ''),
+        rememberMe: remember !== false,
+      }),
+    });
+    if (!result.ok) return { ok: false, error: authError(result.data, 'Sign-in failed. Check your email and password.') };
+    var remote = await finishAuth(email);
+    if (!remote) return { ok: false, error: 'Signed in, but your dashboard data could not be loaded.' };
+    return { ok: true, user: state.user };
+  }
+
+  function defaultGoogleCallback() {
+    try {
+      return new URL('../dashboard/', window.location.href).href;
+    } catch (e) {
+      return '/dashboard/';
+    }
+  }
+
+  async function signInWithGoogle(callbackURL) {
+    var result = await api('/api/auth/sign-in/social/', {
+      method: 'POST',
+      body: JSON.stringify({
+        provider: 'google',
+        callbackURL: callbackURL || defaultGoogleCallback(),
+        disableRedirect: true,
+      }),
+    });
+    if (!result.ok) return { ok: false, error: authError(result.data, 'Google sign-in could not be started.') };
+    var url = result.data && (result.data.url || result.data.redirectUrl);
+    if (!url) return { ok: false, error: 'Google did not return a sign-in URL.' };
+    window.location.assign(url);
+    return { ok: true, redirect: true };
+  }
+
+  async function signOut() {
+    try {
+      if (state.user && state.dirty) await flushSave();
+      await api('/api/auth/sign-out/', { method: 'POST', body: '{}' });
+    } catch (e) {}
+    clearTimeout(state.saveTimer);
+    clearAuthCaches();
+    state.ready = true;
+    state.remoteAvailable = true;
+  }
+
+  async function updateProfile(patch) {
+    if (!state.user) return { ok: false, error: 'You are not signed in.' };
+    var name = String((patch && patch.name) || '').trim();
+    if (name.length < 2) return { ok: false, error: 'Enter at least 2 characters.' };
+    var result = await api('/api/me/', {
+      method: 'PATCH',
+      body: JSON.stringify({ name: name }),
+    });
+    if (!result.ok) return { ok: false, error: authError(result.data, 'Your profile could not be updated.') };
+    if (result.data && result.data.user) {
+      state.user = withInitials(result.data.user);
+      state.progress = normalizeProgress(result.data.progress || state.progress);
+      state.settings = normalizeSettings(result.data.settings, state.progress);
+      state.progress.settings = state.settings;
+      writeCache();
+    } else {
+      state.user.name = name;
+      state.user.initials = initials(name);
+      writeCache();
+    }
+    return { ok: true, user: state.user };
+  }
+
+  async function deleteAccount() {
+    if (!state.user) return { ok: false, error: 'You are not signed in.' };
+    var result = await api('/api/me/', { method: 'DELETE' });
+    if (!result.ok) return { ok: false, error: authError(result.data, 'Your account could not be deleted.') };
+    clearTimeout(state.saveTimer);
+    clearAuthCaches();
+    state.ready = true;
+    state.remoteAvailable = true;
+    return { ok: true };
+  }
+
+  function currentUser() {
+    return state.user;
+  }
+
+  function getProgress() {
+    if (!state.user) return blankProgress();
+    return state.progress;
+  }
+
+  function saveProgress(progress) {
+    if (!state.user) return false;
+    state.progress = normalizeProgress(progress);
+    state.settings = normalizeSettings(state.progress.settings, state.progress);
+    state.progress.settings = state.settings;
+    persist();
+    return true;
+  }
+
+  function touchCourse(courseId, unitId) {
+    if (!state.user || !courseId) return;
+    var progress = state.progress;
+    var course = progress.courses[courseId] || {};
+    var at = nowISO();
+    course.pinned = true;
+    course.opened = (course.opened || 0) + 1;
+    course.openedAt = course.openedAt || at;
+    course.lastAt = at;
+    course.units = isObject(course.units) ? course.units : {};
+    if (unitId) {
+      var unit = course.units[unitId] || {};
+      unit.seen = true;
+      unit.seenAt = unit.seenAt || at;
+      unit.lastAt = at;
+      course.units[unitId] = unit;
+      course.lastUnit = unitId;
+    }
+    progress.courses[courseId] = course;
+    persist();
+  }
+
+  function pinCourse(courseId, pinned) {
+    if (!state.user) return;
+    var progress = state.progress;
+    var course = progress.courses[courseId] || { units: {} };
+    course.pinned = pinned !== false;
+    if (!course.openedAt) course.openedAt = nowISO();
+    progress.courses[courseId] = course;
+    persist();
+  }
+
+  function markUnitDone(courseId, unitId, done) {
+    if (!state.user) return;
+    var progress = state.progress;
+    var course = progress.courses[courseId] || { units: {} };
+    course.units = isObject(course.units) ? course.units : {};
+    var unit = course.units[unitId] || {};
+    unit.done = !!done;
+    if (unit.done && !unit.seen) unit.seen = true;
+    unit.doneAt = unit.done ? nowISO() : null;
+    course.units[unitId] = unit;
+    course.pinned = true;
+    progress.courses[courseId] = course;
+    persist();
+  }
+
+  function recordAnswer(info) {
+    if (!state.user) return;
+    var progress = state.progress;
+    var at = nowISO();
+    var key = dateKey();
+    var day = progress.days[key] || { questions: 0, correct: 0, minutes: 0, sessions: 0 };
+    day.questions += 1;
+    if (info.correct) day.correct += 1;
+    progress.days[key] = day;
+
+    if (info.courseId) {
+      var course = progress.courses[info.courseId] || { units: {} };
+      course.units = isObject(course.units) ? course.units : {};
+      course.attempts = (course.attempts || 0) + 1;
+      course.correct = (course.correct || 0) + (info.correct ? 1 : 0);
+      course.lastAt = at;
+      course.pinned = true;
+      if (info.unitId) {
+        var unit = course.units[info.unitId] || {};
+        unit.attempts = (unit.attempts || 0) + 1;
+        unit.correct = (unit.correct || 0) + (info.correct ? 1 : 0);
+        unit.practiced = true;
+        unit.lastAt = at;
+        course.units[info.unitId] = unit;
+      }
+      progress.courses[info.courseId] = course;
+    }
+    persist();
+  }
+
+  function recordSession(info) {
+    if (!state.user) return;
+    var progress = state.progress;
+    var minutes = Math.max(0, Math.round((info.seconds || 0) / 6) / 10);
+    var session = {
+      at: nowISO(),
+      courseId: info.courseId || null,
+      label: info.label || 'Practice',
+      total: info.total || 0,
+      correct: info.correct || 0,
+      seconds: info.seconds || 0,
+    };
+    progress.sessions.unshift(session);
+    progress.sessions = progress.sessions.slice(0, 60);
+    var key = dateKey();
+    var day = progress.days[key] || { questions: 0, correct: 0, minutes: 0, sessions: 0 };
+    day.minutes = Math.round(((day.minutes || 0) + minutes) * 10) / 10;
+    day.sessions = (day.sessions || 0) + 1;
+    progress.days[key] = day;
+    if (info.courseId) {
+      var course = progress.courses[info.courseId] || { units: {} };
+      course.minutes = Math.round(((course.minutes || 0) + minutes) * 10) / 10;
+      course.sessions = (course.sessions || 0) + 1;
+      progress.courses[info.courseId] = course;
+    }
+    persist();
+  }
+
+  function addMinutes(courseId, minutes) {
+    if (!state.user || !minutes) return;
+    var progress = state.progress;
+    var key = dateKey();
+    var day = progress.days[key] || { questions: 0, correct: 0, minutes: 0, sessions: 0 };
+    day.minutes = Math.round(((day.minutes || 0) + minutes) * 10) / 10;
+    progress.days[key] = day;
+    if (courseId) {
+      var course = progress.courses[courseId] || { units: {} };
+      course.minutes = Math.round(((course.minutes || 0) + minutes) * 10) / 10;
+      progress.courses[courseId] = course;
+    }
+    persist();
+  }
+
+  function setDailyGoal(goal) {
+    if (!state.user) return;
+    state.progress.settings.dailyGoal = Math.max(5, Math.min(200, Number(goal) || 20));
+    state.settings = state.progress.settings;
+    persist();
+  }
+
+  function stats() {
+    var progress = state.user ? state.progress : blankProgress();
+    var days = progress.days || {};
+    var today = days[dateKey()] || { questions: 0, correct: 0, minutes: 0 };
+    var questions = 0;
+    var correct = 0;
+    var minutes = 0;
+    Object.keys(days).forEach(function (key) {
+      var day = days[key] || {};
+      questions += day.questions || 0;
+      correct += day.correct || 0;
+      minutes += day.minutes || 0;
+    });
+
+    var streak = 0;
+    var cursor = today.questions > 0 ? 0 : -1;
+    while (true) {
+      var key = dayKey(cursor);
+      var day = days[key];
+      if (day && day.questions > 0) {
+        streak++;
+        cursor--;
+      } else {
+        break;
+      }
+      if (streak > 3650) break;
+    }
+
+    var week = [];
+    for (var i = 6; i >= 0; i--) {
+      var dk = dayKey(-i);
+      var d = days[dk] || { questions: 0, correct: 0, minutes: 0 };
+      var date = new Date();
+      date.setDate(date.getDate() - i);
+      week.push({
+        key: dk,
+        label: ['S', 'M', 'T', 'W', 'T', 'F', 'S'][date.getDay()],
+        date: date.toLocaleDateString(undefined, { weekday: 'short' }),
+        questions: d.questions || 0,
+        correct: d.correct || 0,
+        minutes: d.minutes || 0,
+      });
+    }
+
+    var courses = progress.courses || {};
+    var courseStats = {};
+    var lastCourse = null;
+    Object.keys(courses).forEach(function (id) {
+      var course = courses[id] || {};
+      courseStats[id] = {
+        attempts: course.attempts || 0,
+        correct: course.correct || 0,
+        minutes: course.minutes || 0,
+        lastAt: course.lastAt || null,
+        pinned: !!course.pinned,
+        units: course.units || {},
+      };
+      if (!lastCourse || (course.lastAt || '') > (courses[lastCourse].lastAt || '')) lastCourse = id;
+    });
+
+    return {
+      progress: progress,
+      questions: questions,
+      correct: correct,
+      accuracy: questions ? Math.round((correct / questions) * 100) : 0,
+      minutes: Math.round(minutes),
+      today: today,
+      goal: (progress.settings && progress.settings.dailyGoal) || 20,
+      streak: streak,
+      week: week,
+      courseStats: courseStats,
+      lastCourse: lastCourse,
+    };
+  }
+
+  function courseProgress(entry, totalUnits) {
+    var units = (entry && entry.units) || {};
+    var seen = 0;
+    var done = 0;
+    Object.keys(units).forEach(function (id) {
+      if (units[id].seen || units[id].done || units[id].practiced) seen++;
+      if (units[id].done) done++;
+    });
+    var total = Math.max(1, totalUnits || 1);
+    var score = Math.min(100, Math.round(((seen * 0.4 + done) / total) * 100));
+    return {
+      seen: Math.min(seen, total),
+      done: Math.min(done, total),
+      total: totalUnits || 0,
+      pct: score,
+      attempts: (entry && entry.attempts) || 0,
+      correct: (entry && entry.correct) || 0,
+      accuracy: entry && entry.attempts ? Math.round((entry.correct / entry.attempts) * 100) : 0,
+    };
+  }
+
+  function exportData() {
+    return {
+      exportedAt: nowISO(),
+      app: 'Z-Math',
+      version: 1,
+      user: state.user,
+      progress: state.user ? state.progress : null,
+      settings: state.settings,
+    };
+  }
+
+  function resetProgress() {
+    if (!state.user) return;
+    state.progress = blankProgress();
+    state.settings = { dailyGoal: 20 };
+    state.progress.settings = state.settings;
+    persist();
+  }
+
+  function flushNow() {
+    return flushSave();
+  }
+
+  loadCache();
+  init();
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', function () {
+      if (state.user && state.dirty) flushSave();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden' && state.user && state.dirty) flushSave();
+    });
+  }
+
+  window.ZMStore = {
+    init: init,
+    flush: flushNow,
+    currentUser: currentUser,
+    signUp: signUp,
+    signIn: signIn,
+    signInWithGoogle: signInWithGoogle,
+    signOut: signOut,
+    updateProfile: updateProfile,
+    deleteAccount: deleteAccount,
+    getProgress: getProgress,
+    saveProgress: saveProgress,
+    touchCourse: touchCourse,
+    pinCourse: pinCourse,
+    markUnitDone: markUnitDone,
+    recordAnswer: recordAnswer,
+    recordSession: recordSession,
+    addMinutes: addMinutes,
+    setDailyGoal: setDailyGoal,
+    stats: stats,
+    courseProgress: courseProgress,
+    exportData: exportData,
+    resetProgress: resetProgress,
+    dateKey: dateKey,
+    dayKey: dayKey,
+    initials: initials,
+    isSignedIn: function () { return !!state.user; },
+  };
+})();
