@@ -7,6 +7,7 @@
   var CATALOG = window.ZM_CATALOG;
   var QUESTIONS = window.ZM_PRACTICE;
   var STORE = window.ZMStore;
+  var CURRICULUM = window.ZM_CURRICULUM;
   if (!CATALOG || !QUESTIONS || !STORE) return;
 
   var sidebar = document.getElementById('sidebar');
@@ -24,7 +25,15 @@
     session: null,
     activity: null,
     activityStatus: 'idle',
+    curriculumStatus: {},
+    lesson: null,
+    lessonKey: null,
+    lessonExample: null,
+    check: null,
+    scrollTarget: null,
   };
+
+  var READ_DWELL_MS = 2200;
 
   function startApp() {
   var ICONS = {
@@ -81,21 +90,22 @@
       settings: '/settings',
       account: '/account',
       'my-courses': '/my-courses',
+      learn: '/learn',
     }[route.view] || '/dashboard';
-    if (route.param && (route.view === 'courses' || route.view === 'practice')) {
+    if (route.param && (route.view === 'courses' || route.view === 'practice' || route.view === 'learn')) {
       base += '/' + encodeURIComponent(route.param);
-      if (route.sub && route.view === 'practice') base += '/' + encodeURIComponent(route.sub);
+      if (route.sub && (route.view === 'practice' || route.view === 'learn')) base += '/' + encodeURIComponent(route.sub);
     }
     return base;
   }
 
-  function go(hash) {
+  function go(hash, animate) {
     var route = parseRoute(String(hash || '').replace(/^#\/?/, ''));
     var path = routePath(route);
     if (location.pathname !== path || location.hash) history.pushState(null, '', path);
     sidebar.classList.remove('open');
     scrim.classList.remove('show');
-    render();
+    render(animate);
   }
 
   function toast(message) {
@@ -114,6 +124,10 @@
     var h = Math.floor(m / 60);
     var rest = m % 60;
     return h + ' h' + (rest ? ' ' + rest + ' min' : '');
+  }
+
+  function answerSourceLabel(source) {
+    return source === 'checkpoint' ? 'Checkpoint' : source === 'lesson' ? 'Lesson example' : 'Practice';
   }
 
   function fmtDate(iso) {
@@ -156,6 +170,73 @@
     return '--accent:' + course.color;
   }
 
+  function curriculumFor(courseId) {
+    return CURRICULUM && CURRICULUM.get ? CURRICULUM.get(courseId) : null;
+  }
+
+  function ensureCurriculum(courseId) {
+    if (!CURRICULUM || !courseId) return;
+    if (CURRICULUM.has(courseId)) return;
+    var status = state.curriculumStatus[courseId];
+    if (status) return;
+    state.curriculumStatus[courseId] = 'loading';
+    CURRICULUM.load(courseId).then(function (data) {
+      state.curriculumStatus[courseId] = data ? 'ready' : 'missing';
+      // Rebuild the worked example now that the real unit notes are available.
+      state.lessonExample = null;
+      var route = parseHash();
+      if ((route.view === 'learn' && route.param === courseId) ||
+          (route.view === 'courses' && route.param === courseId)) render();
+    });
+  }
+
+  function curriculumUnit(courseId, unitId) {
+    var data = curriculumFor(courseId);
+    if (!data || !Array.isArray(data.units)) return null;
+    return data.units.filter(function (unit) { return unit.id === unitId; })[0] || null;
+  }
+
+  function unitBank(courseId, unitId) {
+    var gens = QUESTIONS.forCourse(courseId);
+    var own = gens.filter(function (gen) { return gen.unit === unitId; });
+    return own.length ? own : gens;
+  }
+
+  function unitTopics(courseId, unitId) {
+    var gens = QUESTIONS.forCourse(courseId);
+    var own = gens.filter(function (gen) { return gen.unit === unitId; });
+    var pool = own.length ? own : (/^(review|exams?|frq|practice|test)$/i.test(unitId) ? gens : []);
+    var topics = [];
+    pool.forEach(function (gen) {
+      if (gen.topic && topics.indexOf(gen.topic) === -1) topics.push(gen.topic);
+    });
+    return topics;
+  }
+
+  function unitEvidenceFor(courseId, unitId) {
+    var entry = stats.courseStats[courseId];
+    var unit = entry && entry.units ? entry.units[unitId] : null;
+    return STORE.unitEvidence(unit || {});
+  }
+
+  function lessonPath(courseId, unitId) {
+    return '#/learn/' + encodeURIComponent(courseId) + '/' + encodeURIComponent(unitId);
+  }
+
+  function nextLessonUnit(course) {
+    var next = null;
+    course.units.forEach(function (unit) {
+      if (next) return;
+      if (!unitEvidenceFor(course.id, unit.id).mastered) next = unit;
+    });
+    return next || course.units[course.units.length - 1] || null;
+  }
+
+  function courseReadSummary(course) {
+    var p = progressFor(course);
+    return p.read + ' of ' + p.total + ' units read';
+  }
+
   function greeting() {
     var h = new Date().getHours();
     if (h < 12) return 'Good morning';
@@ -171,7 +252,7 @@
 
   function renderSidebar(route) {
     var courses = pinnedCourses();
-    var active = route.view;
+    var active = route.view === 'learn' ? 'courses' : route.view;
     var courseLinks = courses.length
       ? courses.map(function (course) {
           var p = progressFor(course);
@@ -181,7 +262,7 @@
               '<span class="scourse-top"><i class="scourse-dot" style="background:' + course.color + '"></i>' +
               '<span class="scourse-name">' + label + '</span>' +
               (p.pct ? '<span class="scourse-pct">' + p.pct + '%</span>' : '') + '</span>' +
-              '<span class="scourse-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p.pct + '" aria-label="' + label + ' progress" title="' + p.done + ' of ' + p.total + ' units done"><i style="width:' + p.pct + '%"></i></span></a>' +
+              '<span class="scourse-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p.pct + '" aria-label="' + label + ' mastery" title="' + p.mastered + ' of ' + p.total + ' units mastered; ' + p.read + ' read"><i style="width:' + p.pct + '%"></i></span></a>' +
             '<button class="course-menu-trigger" type="button" data-action="course-menu" aria-label="Options for ' + label + '" aria-haspopup="menu" aria-expanded="false">' +
               '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>' +
             '</button>' +
@@ -230,6 +311,10 @@
       crumb = course ? course.short : 'Courses';
     } else if (route.view === 'practice') {
       crumb = state.session ? 'Practice session' : 'Practice';
+    } else if (route.view === 'learn') {
+      var lessonCourse = CATALOG.get(route.param);
+      var lessonUnit = lessonCourse ? CATALOG.unit(lessonCourse.id, route.sub) : null;
+      crumb = lessonCourse ? lessonCourse.short + (lessonUnit ? ' · ' + lessonUnit.name : '') : 'Lesson';
     } else if (route.view === 'progress') {
       crumb = 'Progress';
     } else if (route.view === 'settings') {
@@ -249,13 +334,13 @@
   /* ---------------- overview ---------------- */
   function courseCard(course) {
     var p = progressFor(course);
-    var started = p.seen > 0 || p.attempts > 0;
+    var started = p.read > 0 || p.attempts > 0 || p.opened > 0;
     return '<a class="course-card" href="#/courses/' + course.id + '" style="' + courseAccent(course) + '">' +
       '<div class="course-top"><h3>' + esc(course.short) + '</h3></div>' +
       '<p class="course-blurb">' + esc(course.blurb) + '</p>' +
       '<div class="progressbar"><i style="width:' + p.pct + '%"></i></div>' +
-      '<div class="course-foot"><span>' + (started ? p.pct + '% complete' : 'Not started') + '</span>' +
-      '<span class="tag">' + course.units.length + ' units</span></div></a>';
+      '<div class="course-foot"><span>' + (started ? p.pct + '% mastered' : 'Not started') + '</span>' +
+      '<span class="tag">' + p.read + '/' + p.total + ' read</span></div></a>';
   }
 
   function weekChart() {
@@ -310,25 +395,27 @@
     var continueHTML;
     if (lastId) {
       var course = CATALOG.get(lastId);
-      var entry = stats.progress.courses[lastId] || {};
       var p = progressFor(course);
-      var unitLabel = entry.lastUnit ? CATALOG.unitLabel(course, entry.lastUnit) : (course.units[0] ? 'Unit 1 · ' + course.units[0].name : 'Start the book');
+      var nextUnit = nextLessonUnit(course);
+      var nextEvidence = nextUnit ? unitEvidenceFor(course.id, nextUnit.id) : null;
+      var unitLabel = nextUnit ? CATALOG.unitLabel(course, nextUnit.id) : 'The whole course is mastered.';
+      var actionLabel = !nextEvidence || !nextEvidence.readCount ? 'Start lesson' : nextEvidence.readDone ? 'Go to checkpoint' : 'Resume lesson';
       continueHTML = '<article class="card continue-card" style="' + courseAccent(course) + '">' +
         '<div><div class="continue-head"><span class="course-chip"><i></i>Continue learning</span></div>' +
         '<h2 class="continue-title">' + esc(course.title) + '</h2>' +
         '<p class="continue-unit">' + esc(unitLabel) + '</p></div>' +
-        '<div class="continue-foot"><div class="continue-progress"><div class="progress-meta"><span>' + p.pct + '% of the course map</span><span>' + p.seen + ' / ' + p.total + ' units opened</span></div>' +
+        '<div class="continue-foot"><div class="continue-progress"><div class="progress-meta"><span>' + p.mastered + ' / ' + p.total + ' units mastered</span><span>' + p.read + ' / ' + p.total + ' read</span></div>' +
         '<div class="progressbar"><i style="width:' + p.pct + '%"></i></div></div>' +
-        '<a class="btn btn-sm" href="' + courseUrl(course.id, entry.lastUnit || (course.units[0] && course.units[0].id)) + '" data-action="open-course" data-course="' + course.id + '" data-unit="' + esc(entry.lastUnit || '') + '">Resume ' + ICONS.arrow + '</a>' +
+        (nextUnit ? '<a class="btn btn-sm" href="' + lessonPath(course.id, nextUnit.id) + '">' + actionLabel + ' ' + ICONS.arrow + '</a>' : '') +
         '<a class="btn btn-sm btn-ghost" href="#/practice/' + course.id + '">Practice</a></div></article>';
     } else {
       var first = CATALOG.get('algebra-1');
       continueHTML = '<article class="card continue-card" style="' + courseAccent(first) + '">' +
         '<div><div class="continue-head"><span class="course-chip"><i></i>Start here</span></div>' +
         '<h2 class="continue-title">Build your study home</h2>' +
-        '<p class="continue-unit">Open a course book or answer a few practice questions. Everything you touch appears here.</p></div>' +
-        '<div class="continue-foot"><div class="continue-progress"><div class="progress-meta"><span>Recommended first course</span><span>Algebra 1</span></div><div class="progressbar"><i style="width:0%"></i></div></div>' +
-        '<a class="btn btn-sm" href="' + courseUrl('algebra-1') + '" data-action="open-course" data-course="algebra-1">Open Algebra 1 ' + ICONS.arrow + '</a>' +
+        '<p class="continue-unit">Open a lesson, read it properly, and pass the checkpoint. Everything you touch appears here.</p></div>' +
+        '<div class="continue-foot"><div class="continue-progress"><div class="progress-meta"><span>Recommended first lesson</span><span>Algebra 1 · Algebra Basics</span></div><div class="progressbar"><i style="width:0%"></i></div></div>' +
+        '<a class="btn btn-sm" href="#/learn/algebra-1/u0">Start the first lesson ' + ICONS.arrow + '</a>' +
         '<a class="btn btn-sm btn-ghost" href="#/courses">Browse courses</a></div></article>';
     }
 
@@ -421,6 +508,88 @@
       (actions ? '<div class="head-actions">' + actions + '</div>' : '') + '</div>';
   }
 
+  function unitStatusInfo(course, unit) {
+    var evidence = unitEvidenceFor(course.id, unit.id);
+    var entry = stats.courseStats[course.id];
+    var stored = entry && entry.units ? entry.units[unit.id] : null;
+    var hasCheck = unitBank(course.id, unit.id).length > 0;
+    var check = evidence.check;
+    if (evidence.mastered) {
+      return {
+        cls: 'mastered',
+        label: 'Mastered',
+        detail: check ? 'Checkpoint best ' + check.best + '%' : 'Reading complete',
+        action: 'Review lesson',
+      };
+    }
+    if (evidence.readDone && hasCheck) {
+      return { cls: 'ready', label: 'Checkpoint ready', detail: evidence.readCount + ' of ' + evidence.readTotal + ' sections read', action: 'Take checkpoint' };
+    }
+    if (evidence.readCount) {
+      return { cls: 'reading', label: 'In progress', detail: evidence.readCount + ' of ' + evidence.readTotal + ' sections read', action: 'Continue lesson' };
+    }
+    if (stored && (stored.practiced || stored.attempts)) {
+      return { cls: 'started', label: 'Practice started', detail: (stored.correct || 0) + ' of ' + (stored.attempts || 0) + ' questions correct', action: 'Start lesson' };
+    }
+    return { cls: '', label: 'Not started', detail: hasCheck ? 'Read, then pass the checkpoint' : 'Read every section to complete', action: 'Start lesson' };
+  }
+
+  function unitSubtitle(course, unit) {
+    var dataUnit = curriculumUnit(course.id, unit.id);
+    if (dataUnit && dataUnit.sub) return dataUnit.sub;
+    var topics = unitTopics(course.id, unit.id);
+    if (topics.length) return topics.slice(0, 4).join(' · ');
+    return course.short + ' curriculum';
+  }
+
+  function curriculumRow(course, unit, index) {
+    var info = unitStatusInfo(course, unit);
+    var evidence = unitEvidenceFor(course.id, unit.id);
+    var dataUnit = curriculumUnit(course.id, unit.id);
+    var num = dataUnit && dataUnit.num != null ? dataUnit.num : (/^(review|frq|practice|exams)$/.test(unit.id) ? '•' : index + 1);
+    var hasPractice = QUESTIONS.forCourse(course.id).some(function (gen) { return gen.unit === unit.id; });
+    var pct = evidence.mastered ? 100 : evidence.readPct || 0;
+    return '<div class="curriculum-row ' + info.cls + '">' +
+      '<span class="curriculum-num">' + esc(num) + '</span>' +
+      '<span class="unit-dot ' + info.cls + '" aria-hidden="true"></span>' +
+      '<div class="curriculum-copy">' +
+        '<div class="curriculum-title"><b>' + esc(unit.name) + '</b><span class="unit-state ' + info.cls + '">' + esc(info.label) + '</span></div>' +
+        '<p>' + esc(unitSubtitle(course, unit)) + '</p>' +
+        '<div class="curriculum-evidence"><span>' + esc(info.detail) + '</span>' +
+          '<span class="mini-track" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
+          (hasPractice ? '<span class="evidence-quiet">' + (evidence.check ? 'check best ' + evidence.check.best + '%' : 'practice available') + '</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="curriculum-actions">' +
+        (hasPractice ? '<a class="practice-link" href="#/practice/' + course.id + '/' + unit.id + '">Practice</a>' : '') +
+        '<a class="btn btn-sm' + (info.cls === 'mastered' ? ' btn-ghost' : '') + '" href="' + lessonPath(course.id, unit.id) + '">' + esc(info.action) + '</a>' +
+      '</div></div>';
+  }
+
+  function courseCurriculumHTML(course) {
+    ensureCurriculum(course.id);
+    var data = curriculumFor(course.id);
+    var groups = [];
+    var used = {};
+    if (data && Array.isArray(data.strands) && data.strands.length) {
+      data.strands.forEach(function (strand) {
+        var ids = Array.isArray(strand[2]) ? strand[2] : [];
+        var units = course.units.filter(function (unit) { return ids.indexOf(unit.id) !== -1; });
+        units.forEach(function (unit) { used[unit.id] = true; });
+        if (units.length) groups.push({ name: strand[0] || 'Unit', color: strand[1] || course.color, units: units });
+      });
+    }
+    var rest = course.units.filter(function (unit) { return !used[unit.id]; });
+    if (rest.length) groups.push({ name: groups.length ? 'More units' : 'Units', color: course.color, units: rest });
+    return groups.map(function (group) {
+      return '<div class="curriculum-strand"><div class="strand-head"><span class="strand-dot" style="background:' + group.color + '"></span><h3>' + esc(group.name) + '</h3></div>' +
+        group.units.map(function (unit) {
+          var index = course.units.indexOf(unit);
+          return curriculumRow(course, unit, index);
+        }).join('') + '</div>';
+    }).join('');
+  }
+
   function courseDetailHTML(id) {
     var course = CATALOG.get(id);
     if (!course) {
@@ -429,42 +598,629 @@
     var entry = stats.courseStats[id] || { units: {} };
     var p = progressFor(course);
     var pinned = !!entry.pinned;
-    var units = course.units.map(function (unit, index) {
-      var u = (entry.units && entry.units[unit.id]) || {};
-      var stateClass = u.done ? ' done' : (u.seen || u.practiced) ? ' seen' : '';
-      var canPractice = QUESTIONS.forCourse(id).some(function (g) { return g.unit === unit.id; });
-      var idx = /^(review|frq|practice|exams)$/.test(unit.id) ? '•' : String(index + 1).padStart(2, '0');
-      var meta = u.done ? 'Marked done' : u.practiced ? ((u.correct || 0) + ' / ' + (u.attempts || 0) + ' correct in practice') : u.seen ? 'Opened' : 'Not opened yet';
-      return '<div class="unit-row">' +
-        '<span class="unit-index">' + idx + '</span>' +
-        '<span class="unit-dot' + stateClass + '" aria-hidden="true"></span>' +
-        '<span class="unit-name">' + esc(unit.name) + '<small>' + esc(meta) + '</small></span>' +
-        '<div class="unit-actions">' +
-          (canPractice ? '<a class="practice-link" href="#/practice/' + id + '/' + unit.id + '">Practice</a>' : '') +
-          '<a href="' + courseUrl(id, unit.id) + '" data-action="open-course" data-course="' + id + '" data-unit="' + unit.id + '">Open</a>' +
-          '<button class="done-toggle' + (u.done ? ' on' : '') + '" type="button" data-action="mark-unit" data-course="' + id + '" data-unit="' + unit.id + '" data-done="' + (u.done ? '0' : '1') + '">' + (u.done ? 'Done ✓' : 'Mark done') + '</button>' +
-        '</div></div>';
-    }).join('');
+    var next = nextLessonUnit(course);
+    var nextEvidence = next ? unitEvidenceFor(id, next.id) : null;
+    var continueLabel = !nextEvidence || !nextEvidence.readCount ? 'Start first lesson' : nextEvidence.readDone ? 'Go to checkpoint' : 'Continue lesson';
 
     return '<div style="margin-bottom:14px"><a class="link-arrow" href="#/courses">← All courses</a></div>' +
       '<section class="card course-hero" style="' + courseAccent(course) + '">' +
         '<div class="course-hero-top"><span class="course-chip"><i></i>' + esc(course.subject) + ' · ' + esc(course.level) + '</span></div>' +
         '<h1>' + esc(course.title) + '</h1><p>' + esc(course.blurb) + '</p>' +
         '<div class="hero-stats">' +
-          '<div class="hero-stat"><b>' + p.pct + '%</b><span>Course map</span></div>' +
-          '<div class="hero-stat"><b>' + p.seen + ' / ' + p.total + '</b><span>Units opened</span></div>' +
-          '<div class="hero-stat"><b>' + (p.attempts ? p.accuracy + '%' : '—') + '</b><span>Practice accuracy</span></div>' +
+          '<div class="hero-stat"><b>' + p.pct + '%</b><span>Mastered</span></div>' +
+          '<div class="hero-stat"><b>' + p.read + ' / ' + p.total + '</b><span>Units read</span></div>' +
+          '<div class="hero-stat"><b>' + p.mastered + ' / ' + p.total + '</b><span>Units mastered</span></div>' +
+          '<div class="hero-stat"><b>' + (p.attempts ? p.accuracy + '%' : '—') + '</b><span>Question accuracy</span></div>' +
           '<div class="hero-stat"><b>' + fmtMinutes(entry.minutes || 0) + '</b><span>Study time</span></div>' +
         '</div>' +
         '<div class="hero-actions">' +
-          '<a class="btn" href="' + courseUrl(id) + '" data-action="open-course" data-course="' + id + '">Open the book ' + ICONS.arrow + '</a>' +
+          (next ? '<a class="btn" href="' + lessonPath(id, next.id) + '">' + ICONS.book + continueLabel + ' ' + ICONS.arrow + '</a>' : '') +
           (QUESTIONS.forCourse(id).length ? '<a class="btn btn-ghost" href="#/practice/' + id + '">' + ICONS.spark + 'Practice this course</a>' : '') +
+          '<a class="btn btn-ghost" href="' + courseUrl(id) + '" data-action="open-course" data-course="' + id + '">Read in the book</a>' +
           '<button class="btn btn-ghost" type="button" data-action="pin" data-course="' + id + '">' + ICONS.pin + (pinned ? 'Remove from dashboard' : 'Add to my courses') + '</button>' +
         '</div>' +
       '</section>' +
-      '<div class="section-head"><h2>Units</h2><span class="panel-meta">' + p.done + ' marked done</span></div>' +
-      '<div class="unit-list">' + units + '</div>' +
-      '<p class="note">Opening a unit records it here. “Mark done” is yours to use after you have worked through the lesson and practice.</p>';
+      '<section class="course-evidence card"><div class="evidence-head"><div><p class="eyebrow">Evidence, not checkboxes</p><h2>How this course is completed</h2></div>' +
+        '<a class="link-arrow" href="' + lessonPath(id, next ? next.id : course.units[0].id) + '">Open next lesson →</a></div>' +
+        '<div class="evidence-bars">' +
+          '<div><div class="progress-meta"><span>Reading</span><span>' + courseReadSummary(course) + '</span></div><div class="progressbar" style="--accent:' + course.color + '"><i style="width:' + p.readPct + '%"></i></div></div>' +
+          '<div><div class="progress-meta"><span>Mastery</span><span>' + p.mastered + ' of ' + p.total + ' units</span></div><div class="progressbar" style="--accent:' + course.color + '"><i style="width:' + p.pct + '%"></i></div></div>' +
+        '</div>' +
+        '<p class="evidence-note">A unit is complete only when every lesson section has been read and its checkpoint has been passed. Opening a lesson, scrolling past it, or ticking a box will not mark it complete.</p>' +
+      '</section>' +
+      '<div class="section-head"><h2>Curriculum</h2><span class="panel-meta">' + p.total + ' units · ' + p.mastered + ' mastered</span></div>' +
+      '<div class="curriculum-list">' + courseCurriculumHTML(course) + '</div>' +
+      '<p class="note">Each lesson has real unit notes, key rules, a worked example and a checkpoint. Practice is optional; evidence is not.</p>';
+  }
+
+  /* ---------------- lessons ---------------- */
+  function bigIdeaFromNotes(html) {
+    var match = /<div class="big">([\s\S]*?)<\/div>/.exec(String(html || ''));
+    return match ? match[1] : '';
+  }
+
+  function notesWithoutBigIdea(html) {
+    return String(html || '').replace(/<div class="big">[\s\S]*?<\/div>/, '');
+  }
+
+  function staticExamples(dataUnit) {
+    if (!dataUnit || !dataUnit.flow || !dataUnit.flow.nodes) return [];
+    var out = [];
+    Object.keys(dataUnit.flow.nodes).forEach(function (key) {
+      var node = dataUnit.flow.nodes[key] || {};
+      if (Array.isArray(node.ex)) {
+        node.ex.forEach(function (pair) {
+          if (Array.isArray(pair) && pair[0]) out.push({ prompt: pair[0], steps: pair[1] || [], topic: node.name || '' });
+        });
+      }
+    });
+    return out;
+  }
+
+  function lessonExampleFor(course, unit, dataUnit) {
+    var key = course.id + '|' + unit.id;
+    if (state.lessonExample && state.lessonExample.key === key) return state.lessonExample;
+    var item = null;
+    var bank = unitBank(course.id, unit.id);
+    if (bank.length) {
+      var built = buildItems(bank.map(function (gen) { return { courseId: course.id, gen: gen }; }), 1);
+      item = built.length ? built[0] : null;
+    }
+    var statics = staticExamples(dataUnit);
+    state.lessonExample = { key: key, item: item, staticExample: item ? null : statics[0] || null };
+    return state.lessonExample;
+  }
+
+  function lessonSectionsFor(course, unit) {
+    var dataUnit = curriculumUnit(course.id, unit.id);
+    var ownBank = QUESTIONS.forCourse(course.id).filter(function (gen) { return gen.unit === unit.id; });
+    var bank = unitBank(course.id, unit.id);
+    var sections = [{ id: 'overview', title: 'The big idea', eyebrow: 'Start here', kind: 'overview' }];
+    if (dataUnit && dataUnit.learn) sections.push({ id: 'notes', title: 'Lesson notes', eyebrow: 'Read the lesson', kind: 'notes' });
+    if (dataUnit && Array.isArray(dataUnit.sheet) && dataUnit.sheet.length) sections.push({ id: 'rules', title: 'Key rules', eyebrow: 'Keep this nearby', kind: 'rules' });
+    if (dataUnit && dataUnit.flow && dataUnit.flow.nodes && Object.keys(dataUnit.flow.nodes).length) sections.push({ id: 'method', title: dataUnit.flow.label || 'The method', eyebrow: 'Which move, when', kind: 'method' });
+    var example = lessonExampleFor(course, unit, dataUnit);
+    if (example.item || example.staticExample) sections.push({ id: 'example', title: 'Worked example', eyebrow: 'Try it, then reveal', kind: 'example' });
+    sections.push({ id: 'ready', title: 'Before the checkpoint', eyebrow: 'Check yourself', kind: 'ready' });
+    return {
+      dataUnit: dataUnit,
+      bank: bank,
+      sections: sections,
+      required: sections.map(function (section) { return section.id; }),
+      hasCheck: bank.length > 0,
+      checkScope: ownBank.length ? 'unit' : (bank.length ? 'course' : 'none'),
+    };
+  }
+
+  function lessonReadState(courseId, unitId, model) {
+    var entry = stats.courseStats[courseId];
+    var raw = entry && entry.units ? entry.units[unitId] : null;
+    var sections = raw && raw.read && raw.read.sections ? raw.read.sections : {};
+    var ids = model.required.filter(function (id) { return !!sections[id]; });
+    return { ids: ids, count: ids.length, total: model.required.length, done: model.required.length > 0 && ids.length >= model.required.length, sections: sections };
+  }
+
+  function lessonOverviewHTML(course, unit, model) {
+    var dataUnit = model.dataUnit;
+    var big = bigIdeaFromNotes(dataUnit && dataUnit.learn);
+    if (!big) {
+      big = '<b>What this unit is about.</b> ' + esc(unit.name) + ' is one piece of ' + esc(course.short) + '. ' +
+        'Read the idea, follow the worked example, then answer the checkpoint without notes.';
+    }
+    var topics = unitTopics(course.id, unit.id).slice(0, 5);
+    var objectives = topics.length ? topics.map(function (topic) { return 'Work confidently with ' + topic.toLowerCase() + '.'; }) : [
+      'Explain the main idea of ' + unit.name + ' in your own words.',
+      'Work through a full example without looking at the solution.',
+      'Pass the checkpoint without using your notes.',
+    ];
+    objectives.push('Recognize the method when the numbers change.');
+    return '<div class="lesson-big">' + big + '</div>' +
+      '<h3 class="lesson-subhead">What you should be able to do</h3>' +
+      '<ul class="lesson-objectives">' + objectives.map(function (text) { return '<li>' + esc(text) + '</li>'; }).join('') + '</ul>' +
+      (dataUnit && dataUnit.sub ? '<p class="lesson-summary"><b>In this unit:</b> ' + esc(dataUnit.sub) + '.</p>' : '');
+  }
+
+  function lessonRulesHTML(dataUnit) {
+    return '<div class="rule-grid">' + dataUnit.sheet.map(function (item) {
+      var color = item[0] || '#1d4e89';
+      var title = item[1] || 'Key rule';
+      var rules = Array.isArray(item[2]) ? item[2] : [];
+      var example = item[3] || '';
+      return '<article class="rule-card" style="--rule:' + color + '"><h3>' + esc(title) + '</h3><ul>' +
+        rules.map(function (rule) { return '<li>' + rule + '</li>'; }).join('') + '</ul>' +
+        (example ? '<p class="rule-example">' + example + '</p>' : '') + '</article>';
+    }).join('') + '</div>';
+  }
+
+  function lessonMethodHTML(dataUnit) {
+    var flow = dataUnit.flow;
+    var keys = Object.keys(flow.nodes || {});
+    return (flow.lead ? '<p class="method-lead">' + flow.lead + '</p>' : '') +
+      '<div class="method-grid">' + keys.map(function (key) {
+        var node = flow.nodes[key] || {};
+        var examples = Array.isArray(node.ex) ? node.ex : [];
+        return '<article class="method-card" style="--method:' + (node.c || '#1d4e89') + '">' +
+          '<span class="method-grp">' + esc(node.grp || 'Step') + '</span>' +
+          '<h3>' + esc(node.name || 'Method') + '</h3>' +
+          (node.hint ? '<p class="method-hint">' + esc(node.hint) + '</p>' : '') +
+          (node.when ? '<p><b>When:</b> ' + node.when + '</p>' : '') +
+          (node.rule ? '<p class="method-rule">' + node.rule + '</p>' : '') +
+          (examples.length ? '<details class="method-examples"><summary>Show ' + examples.length + ' example' + (examples.length === 1 ? '' : 's') + '</summary>' +
+            examples.map(function (pair) { return '<div class="method-example"><b>' + pair[0] + '</b><ol>' + (pair[1] || []).map(function (step) { return '<li>' + step + '</li>'; }).join('') + '</ol></div>'; }).join('') + '</details>' : '') +
+          '</article>';
+      }).join('') + '</div>' +
+      (flow.start || flow.q || flow.end ? '<p class="method-foot"><span>' + esc(flow.start || 'Start') + '</span>' + ICONS.arrow + '<span>' + esc(flow.q || 'Choose the move') + '</span>' + ICONS.arrow + '<span>' + esc(flow.end || 'Check') + '</span></p>' : '');
+  }
+
+  function lessonExampleHTML(course, unit, model) {
+    var example = lessonExampleFor(course, unit, model.dataUnit);
+    if (!example.item && !example.staticExample) {
+      return '<p class="note" style="margin-top:0">This unit is reading-only in the dashboard. Open the course book for extra solved examples.</p>';
+    }
+    if (example.item) {
+      var item = example.item;
+      var q = item.q;
+      var choices = '';
+      if (q.type === 'mc') {
+        choices = '<div class="choices lesson-example-choices">' + q.choices.map(function (choice, i) {
+          return '<button class="choice" type="button" data-action="lesson-example-choice" data-choice="' + esc(choice) + '">' +
+            '<span class="letter">' + 'ABCD'[i] + '</span><span>' + choice + '</span></button>';
+        }).join('') + '</div>';
+      } else {
+        choices = '<div class="numeric-row"><input class="input" id="lessonExampleInput" type="text" inputmode="text" autocomplete="off" placeholder="Type your answer" aria-label="Your answer to the worked example"><button class="btn" type="button" data-action="lesson-example-check">Check answer</button></div>';
+      }
+      return '<p class="example-topic">' + esc(item.gen.topic) + ' · ' + esc(CATALOG.unitLabel(course, item.gen.unit)) + '</p>' +
+        '<p class="example-prompt">' + q.prompt + '</p>' + choices +
+        '<div id="lessonExampleFeedback" class="example-feedback" aria-live="polite"></div>' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-action="lesson-example-reveal">Reveal worked solution</button>' +
+        '<div id="lessonExampleSolution" class="example-solution" hidden><p class="explain">' + q.explain + '</p></div>';
+    }
+    var staticExample = example.staticExample;
+    return '<p class="example-topic">' + esc(staticExample.topic) + '</p>' +
+      '<p class="example-prompt">' + staticExample.prompt + '</p>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-action="lesson-example-reveal">Reveal worked solution</button>' +
+      '<div id="lessonExampleSolution" class="example-solution" hidden><ol>' + staticExample.steps.map(function (step) { return '<li>' + step + '</li>'; }).join('') + '</ol></div>';
+  }
+
+  function lessonReadyHTML(course, unit, model) {
+    var topics = unitTopics(course.id, unit.id);
+    var dataUnit = model.dataUnit;
+    var mistakes = [];
+    if (dataUnit && dataUnit.learn) {
+      var regex = /<div class="oops">([\s\S]*?)<\/div>/g;
+      var match;
+      while ((match = regex.exec(dataUnit.learn))) mistakes.push(match[1]);
+    }
+    var generic = [
+      'You can explain the example without looking at the solution.',
+      'You can say what stayed the same when the numbers changed.',
+      'You know which step you would do first on a fresh problem.',
+    ];
+    return '<p class="lesson-summary"><b>Checkpoint preview:</b> ' + (topics.length ? topics.slice(0, 4).map(function (topic) { return esc(topic.toLowerCase()); }).join(', ') : esc(unit.name)) + '. The checkpoint uses new numbers and grades every answer.</p>' +
+      (mistakes.length ? '<div class="lesson-mistakes"><h3>Common mistakes from this lesson</h3>' + mistakes.join('') + '</div>' : '') +
+      '<ul class="lesson-checks">' + generic.map(function (text) { return '<li>' + esc(text) + '</li>'; }).join('') + '</ul>' +
+      '<p class="note" style="margin-top:10px">The checkpoint unlocks after every section above has been read. A failed checkpoint can be retried with a fresh set; completion records the passing attempt.</p>';
+  }
+
+  function lessonSectionBody(course, unit, model, section) {
+    if (section.kind === 'overview') return lessonOverviewHTML(course, unit, model);
+    if (section.kind === 'notes') return '<div class="lesson-notes">' + notesWithoutBigIdea(model.dataUnit.learn) + '</div>';
+    if (section.kind === 'rules') return lessonRulesHTML(model.dataUnit);
+    if (section.kind === 'method') return lessonMethodHTML(model.dataUnit);
+    if (section.kind === 'example') return lessonExampleHTML(course, unit, model);
+    return lessonReadyHTML(course, unit, model);
+  }
+
+  function checkPassed(evidence) {
+    return !!(evidence && evidence.check && evidence.check.passed);
+  }
+
+  function checkCardHTML(course, unit, model, evidence) {
+    var read = lessonReadState(course.id, unit.id, model);
+    var session = state.check && state.check.courseId === course.id && state.check.unitId === unit.id ? state.check : null;
+    if (session) return checkSessionHTML(course, unit, session);
+
+    if (checkPassed(evidence)) {
+      var check = evidence.check;
+      return '<div class="check-passed"><span class="check-seal">' + ICONS.check + '</span>' +
+        '<div><h3>Unit mastered</h3><p>You read all ' + read.total + ' sections and passed the checkpoint. Best result: ' + (check.best || 0) + '%' + (check.total ? ' (latest attempt ' + check.correct + ' of ' + check.total + ').' : '.') + '</p>' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-action="start-check">' + ICONS.reset + 'Retake checkpoint</button></div></div>';
+    }
+
+    if (!model.hasCheck) {
+      return read.done
+        ? '<div class="check-passed"><span class="check-seal">' + ICONS.check + '</span><div><h3>Reading complete</h3><p>This course has no generated checkpoint for this unit yet, so completion is based on all ' + read.total + ' sections being read.</p></div></div>'
+        : '<div class="check-locked"><h3>Finish the reading first</h3><p>Read the ' + read.total + ' sections above to complete this unit. This course has no generated checkpoint yet.</p><div class="progressbar"><i style="width:' + Math.round((read.count / Math.max(1, read.total)) * 100) + '%"></i></div></div>';
+    }
+
+    if (!read.done) {
+      return '<div class="check-locked"><span class="lock-mark">' + ICONS.target + '</span><div><h3>Checkpoint locked</h3><p>Read all ' + read.total + ' sections to unlock it. ' + read.count + ' of ' + read.total + ' read so far.</p>' +
+        '<div class="progressbar"><i style="width:' + Math.round((read.count / Math.max(1, read.total)) * 100) + '%"></i></div></div></div>';
+    }
+
+    var previous = evidence && evidence.check;
+    return '<div class="check-open"><div><p class="eyebrow">Checkpoint</p><h3>Prove it without the notes</h3><p>Answer three questions ' + (model.checkScope === 'unit' ? 'from this unit' : 'from this course’s earlier skills') + '. Two or more correct passes the checkpoint; every answer is recorded.</p>' +
+      (previous ? '<p class="check-last">Last attempt: ' + previous.correct + ' of ' + previous.total + ' (' + previous.best + '% best).</p>' : '') +
+      '</div><button class="btn" type="button" data-action="start-check">' + ICONS.spark + (previous ? 'Try again' : 'Start checkpoint') + ' ' + ICONS.arrow + '</button></div>';
+  }
+
+  function checkSessionHTML(course, unit, session) {
+    var item = session.items[session.index];
+    if (!item) return '';
+    var q = item.q;
+    var total = session.items.length;
+    var body = '';
+    if (q.type === 'mc') {
+      body = '<div class="choices check-choices">' + q.choices.map(function (choice, i) {
+        var cls = 'choice';
+        if (session.answered) {
+          if (choice === q.answer) cls += ' correct';
+          else if (choice === session.given) cls += ' wrong';
+          else cls += ' dim';
+        }
+        return '<button class="' + cls + '" type="button" data-action="check-choice" data-choice="' + esc(choice) + '"' + (session.answered ? ' disabled' : '') + '>' +
+          '<span class="letter">' + 'ABCD'[i] + '</span><span>' + choice + '</span></button>';
+      }).join('') + '</div>';
+    } else {
+      var inputClass = session.answered ? (session.correct ? 'input correct-input' : 'input wrong-input') : 'input';
+      body = '<div class="numeric-row"><input class="' + inputClass + '" id="checkAnswerInput" type="text" inputmode="text" autocomplete="off" placeholder="Type your answer" value="' + esc(session.given || '') + '"' + (session.answered ? ' disabled' : '') + ' aria-label="Your checkpoint answer">' +
+        (session.answered ? '' : '<button class="btn" type="button" data-action="check-answer">Check answer</button>') + '</div>';
+    }
+    var feedback = '';
+    if (session.answered) {
+      feedback = '<div class="feedback ' + (session.correct ? 'ok' : 'bad') + '"><p class="feedback-head">' + (session.correct ? '✓ Correct' : '✕ Not quite — the answer is ' + esc(q.answer)) + '</p><p class="explain">' + q.explain + '</p></div>';
+    }
+    return '<div class="check-session"><div class="check-head"><span>Question ' + (session.index + 1) + ' of ' + total + '</span><span>' + session.correctCount + ' correct so far</span></div>' +
+      '<div class="session-progress"><i style="width:' + Math.round(((session.index + (session.answered ? 1 : 0)) / total) * 100) + '%"></i></div>' +
+      '<p class="example-topic">' + esc(item.gen.topic) + '</p><p class="q-prompt" style="font-size:22px;margin-bottom:16px">' + q.prompt + '</p>' + body + feedback +
+      (session.answered ? '<div class="session-actions"><button class="btn" type="button" data-action="check-next">' + (session.index + 1 >= total ? 'See checkpoint result' : 'Next question') + ' ' + ICONS.arrow + '</button></div>' : '') + '</div>';
+  }
+
+  function lessonHistoryInnerHTML(course, unit) {
+    var entry = stats.courseStats[course.id];
+    var unitEntry = entry && entry.units ? entry.units[unit.id] : null;
+    var allAnswers = unitEntry && Array.isArray(unitEntry.answers) ? unitEntry.answers : [];
+    if (!allAnswers.length) {
+      allAnswers = STORE.getAnswers().filter(function (answer) {
+        return answer.courseId === course.id && answer.unitId === unit.id;
+      });
+    }
+    var answers = allAnswers.slice(0, 8);
+    var correct = allAnswers.filter(function (answer) { return answer.correct; }).length;
+    var rows = answers.map(function (answer) {
+      var label = answer.topic || answerSourceLabel(answer.source);
+      return '<div class="history-row">' +
+        '<span class="history-dot ' + (answer.correct ? 'ok' : 'bad') + '" aria-hidden="true"></span>' +
+        '<div class="history-copy"><b title="' + esc(label) + '">' + esc(label) + '</b>' +
+        '<span>' + esc(answerSourceLabel(answer.source)) + ' · ' + (answer.at ? esc(fmtDate(answer.at)) : '—') + '</span></div>' +
+        '<span class="history-result ' + (answer.correct ? 'ok' : 'bad') + '" title="' + (answer.correct ? 'Correct' : 'Missed') + '">' + (answer.correct ? '✓' : '✕') + '</span></div>';
+    }).join('');
+    return '<p class="eyebrow">Recent questions</p><h2>This unit</h2>' +
+      '<div class="history-summary"><span>' + allAnswers.length + ' answered</span><span>' + correct + ' correct</span></div>' +
+      (rows ? '<div class="history-list">' + rows + '</div>' : '<p class="side-note">No questions from this unit yet. Practice, the worked example and the checkpoint all record here.</p>') +
+      '<a class="link-arrow" href="#/progress">Full question history →</a>';
+  }
+
+  function lessonHistoryCardHTML(course, unit) {
+    return '<section class="card lesson-side-card lesson-history" id="lessonHistory">' + lessonHistoryInnerHTML(course, unit) + '</section>';
+  }
+
+  function refreshLessonHistory() {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    var course = CATALOG.get(lesson.courseId);
+    var unit = CATALOG.unit(lesson.courseId, lesson.unitId);
+    var el = document.getElementById('lessonHistory');
+    if (course && unit && el) el.innerHTML = lessonHistoryInnerHTML(course, unit);
+  }
+
+  function lessonHTML(route) {
+    var course = CATALOG.get(route.param);
+    var unit = course ? CATALOG.unit(course.id, route.sub) : null;
+    if (!course || !unit) {
+      return '<div class="empty"><h3>Lesson not found</h3><p>That lesson is not part of this course.</p><a class="btn btn-sm" href="#/courses">Back to courses</a></div>';
+    }
+    ensureCurriculum(course.id);
+    var model = lessonSectionsFor(course, unit);
+    var evidence = unitEvidenceFor(course.id, unit.id);
+    var read = lessonReadState(course.id, unit.id, model);
+    var index = course.units.indexOf(unit);
+    var prev = index > 0 ? course.units[index - 1] : null;
+    var next = index < course.units.length - 1 ? course.units[index + 1] : null;
+    var data = curriculumFor(course.id);
+    var strand = '';
+    if (data && Array.isArray(data.strands)) {
+      data.strands.forEach(function (entry) {
+        if (Array.isArray(entry[2]) && entry[2].indexOf(unit.id) !== -1) strand = entry[0] || '';
+      });
+    }
+    var sections = model.sections.map(function (section) {
+      var done = !!read.sections[section.id];
+      var gate = section.kind === 'example' ? ' data-read-gate="example"' : '';
+      return '<section class="card lesson-section' + (done ? ' read' : '') + '" data-read-section="' + section.id + '"' + gate + ' data-revealed="' + (done ? '1' : '0') + '">' +
+        '<div class="lesson-section-head"><div><p class="eyebrow">' + esc(section.eyebrow) + '</p><h2>' + esc(section.title) + '</h2></div>' +
+        '<span class="read-chip' + (done ? ' done' : '') + '" data-read-chip="' + section.id + '">' + (done ? 'Read' : 'Reading') + '</span></div>' +
+        '<div class="lesson-section-body">' + lessonSectionBody(course, unit, model, section) + '</div></section>';
+    }).join('');
+
+    return '<div class="lesson-crumb"><a class="link-arrow" href="#/courses/' + course.id + '">← ' + esc(course.short) + '</a>' +
+        '<span class="crumb-sep">·</span><span>' + esc(strand || unit.name) + '</span></div>' +
+      '<section class="lesson-hero" style="' + courseAccent(course) + '">' +
+        '<div class="lesson-hero-main"><p class="eyebrow">' + esc(unit.name) + '</p><h1>' + esc(model.dataUnit ? model.dataUnit.short || unit.name : unit.name) + '</h1>' +
+        '<p class="lesson-lede">' + esc(unitSubtitle(course, unit)) + '</p></div>' +
+        '<div class="lesson-read-box"><div class="read-ring" style="--pct:' + Math.round((read.count / Math.max(1, read.total)) * 100) + '"><div><b id="lessonReadCount">' + read.count + '</b><span>of ' + read.total + '</span></div></div>' +
+        '<div><b>' + (read.done ? 'Reading complete' : 'Reading in progress') + '</b><span>' + (read.done ? 'The checkpoint is unlocked.' : 'Sections mark read as you spend time on them.') + '</span></div></div>' +
+      '</section>' +
+      '<div class="lesson-progressbar" role="progressbar" aria-label="Lesson reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round((read.count / Math.max(1, read.total)) * 100) + '"><i id="lessonReadBar" style="width:' + Math.round((read.count / Math.max(1, read.total)) * 100) + '%"></i></div>' +
+      '<div class="lesson-layout"><div class="lesson-main">' + sections +
+        '<section class="card lesson-check" id="lessonCheck">' + checkCardHTML(course, unit, model, evidence) + '</section>' +
+        '<div class="lesson-nav">' + (prev ? '<a class="btn btn-ghost btn-sm" href="' + lessonPath(course.id, prev.id) + '">← ' + esc(prev.name) + '</a>' : '<span></span>') +
+          (next ? '<a class="btn btn-ghost btn-sm" href="' + lessonPath(course.id, next.id) + '">' + esc(next.name) + ' →</a>' : '<a class="btn btn-ghost btn-sm" href="#/courses/' + course.id + '">Back to course →</a>') + '</div>' +
+      '</div>' +
+      '<aside class="lesson-aside">' +
+        '<section class="card lesson-side-card"><p class="eyebrow">This lesson</p><h2>' + esc(unit.name) + '</h2><ul class="lesson-side-list">' +
+          model.sections.map(function (section) { return '<li class="' + (read.sections[section.id] ? 'done' : '') + '" data-side-section="' + section.id + '"><span>' + ICONS.check + '</span>' + esc(section.title) + '</li>'; }).join('') + '</ul>' +
+          '<div class="side-progress"><div class="progress-meta"><span>Reading</span><span>' + read.count + ' / ' + read.total + '</span></div><div class="progressbar"><i id="lessonSideBar" style="width:' + Math.round((read.count / Math.max(1, read.total)) * 100) + '%"></i></div></div>' +
+          '<div class="side-facts"><div><b>' + (evidence.check ? evidence.check.correct + '/' + evidence.check.total : '—') + '</b><span>Last checkpoint</span></div><div><b>' + (evidence.check ? evidence.check.attempts : 0) + '</b><span>Attempts</span></div></div>' +
+        '</section>' +
+        lessonHistoryCardHTML(course, unit) +
+        '<section class="card lesson-side-card"><p class="eyebrow">Practice</p><h2>Sharpen the same skill</h2><p class="side-note">Practice does not replace the checkpoint, but it makes the questions easier.</p>' +
+          (model.bank.length ? '<a class="btn btn-ghost btn-sm" href="#/practice/' + course.id + '">Open practice ' + ICONS.arrow + '</a>' : '<p class="side-note">This course is reading-only for now.</p>') +
+        '</section>' +
+        '<section class="card lesson-side-card"><p class="eyebrow">Course map</p><h2>' + esc(course.short) + '</h2><p class="side-note">' + courseReadSummary(course) + ' · ' + progressFor(course).mastered + ' mastered</p><a class="link-arrow" href="#/courses/' + course.id + '">See the full curriculum →</a></section>' +
+      '</aside></div>';
+  }
+
+  function flushLessonTime() {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    var seconds = Math.round((Date.now() - lesson.lastFlushAt) / 1000);
+    lesson.lastFlushAt = Date.now();
+    if (seconds >= 5 && document.visibilityState === 'visible') {
+      STORE.addReadingTime(lesson.courseId, lesson.unitId, Math.min(seconds, 300));
+    }
+  }
+
+  function stopLessonTracking() {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    clearInterval(lesson.timer);
+    Object.keys(lesson.readTimers || {}).forEach(function (id) { clearTimeout(lesson.readTimers[id]); });
+    if (lesson.onScroll) window.removeEventListener('scroll', lesson.onScroll);
+    flushLessonTime();
+    state.lesson = null;
+  }
+
+  function refreshCheckpoint() {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    var el = document.getElementById('lessonCheck');
+    if (!el) return;
+    var course = CATALOG.get(lesson.courseId);
+    var unit = CATALOG.unit(lesson.courseId, lesson.unitId);
+    if (!course || !unit) return;
+    el.innerHTML = checkCardHTML(course, unit, lesson.model, unitEvidenceFor(lesson.courseId, lesson.unitId));
+  }
+
+  function updateLessonReadUI() {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    var read = lessonReadState(lesson.courseId, lesson.unitId, lesson.model);
+    lesson.model.required.forEach(function (id) {
+      var chip = document.querySelector('[data-read-chip="' + id + '"]');
+      var section = document.querySelector('[data-read-section="' + id + '"]');
+      var side = document.querySelector('[data-side-section="' + id + '"]');
+      var done = !!read.sections[id];
+      if (chip) {
+        chip.textContent = done ? 'Read' : 'Reading';
+        chip.classList.toggle('done', done);
+      }
+      if (section) section.classList.toggle('read', done);
+      if (side) side.classList.toggle('done', done);
+    });
+    var pct = Math.round((read.count / Math.max(1, read.total)) * 100);
+    ['lessonReadBar', 'lessonSideBar'].forEach(function (id) {
+      var bar = document.getElementById(id);
+      if (bar) bar.style.width = pct + '%';
+    });
+    var count = document.getElementById('lessonReadCount');
+    if (count) count.textContent = read.count;
+    var barWrap = document.querySelector('.lesson-progressbar');
+    if (barWrap) barWrap.setAttribute('aria-valuenow', pct);
+    if (read.done) refreshCheckpoint();
+  }
+
+  function markLessonSectionRead(sectionId) {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    var read = lessonReadState(lesson.courseId, lesson.unitId, lesson.model);
+    if (read.sections[sectionId]) return;
+    var seconds = Math.round((Date.now() - lesson.lastMarkAt) / 1000);
+    lesson.lastMarkAt = Date.now();
+    STORE.markLessonSection(lesson.courseId, lesson.unitId, sectionId, lesson.model.required, lesson.model.hasCheck, Math.min(Math.max(seconds, 1), 240));
+    stats = STORE.stats();
+    updateLessonReadUI();
+  }
+
+  function lessonSectionVisible(el) {
+    var rect = el.getBoundingClientRect();
+    var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    if (rect.bottom <= 100 || rect.top >= vh - 60) return false;
+    var visible = Math.min(rect.bottom, vh - 70) - Math.max(rect.top, 70);
+    var enough = Math.min(rect.height * 0.75, vh * 0.55);
+    if (visible < enough) return false;
+    // Tall sections only count once their bottom has actually come into view;
+    // otherwise a quick scroll past the first screen would mark a whole page read.
+    return rect.bottom <= vh + 1 || visible >= rect.height * 0.85;
+  }
+
+  function checkLessonVisibility() {
+    var lesson = state.lesson;
+    if (!lesson || document.visibilityState !== 'visible') return;
+    var read = lessonReadState(lesson.courseId, lesson.unitId, lesson.model);
+    lesson.model.sections.forEach(function (section) {
+      if (read.sections[section.id]) return;
+      var el = document.querySelector('[data-read-section="' + section.id + '"]');
+      if (!el) return;
+      if (section.kind === 'example' && el.getAttribute('data-revealed') !== '1') return;
+      if (lessonSectionVisible(el)) {
+        if (!lesson.readTimers[section.id]) {
+          lesson.readTimers[section.id] = setTimeout(function () {
+            delete lesson.readTimers[section.id];
+            if (document.visibilityState === 'visible') markLessonSectionRead(section.id);
+          }, READ_DWELL_MS);
+        }
+      } else if (lesson.readTimers[section.id]) {
+        clearTimeout(lesson.readTimers[section.id]);
+        delete lesson.readTimers[section.id];
+      }
+    });
+  }
+
+  function bindLesson(course, unit) {
+    stopLessonTracking();
+    var model = lessonSectionsFor(course, unit);
+    var lesson = {
+      key: course.id + '|' + unit.id,
+      courseId: course.id,
+      unitId: unit.id,
+      model: model,
+      readTimers: {},
+      startedAt: Date.now(),
+      lastFlushAt: Date.now(),
+      lastMarkAt: Date.now(),
+    };
+    lesson.onScroll = function () { checkLessonVisibility(); };
+    state.lesson = lesson;
+    window.addEventListener('scroll', lesson.onScroll, { passive: true });
+    lesson.timer = setInterval(flushLessonTime, 20000);
+    checkLessonVisibility();
+    if (state.scrollTarget === 'lessonCheck') {
+      state.scrollTarget = null;
+      var check = document.getElementById('lessonCheck');
+      if (check) setTimeout(function () { check.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30);
+    }
+  }
+
+  function startCheck() {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    var read = lessonReadState(lesson.courseId, lesson.unitId, lesson.model);
+    if (!read.done) { toast('Read every lesson section first.'); return; }
+    if (!lesson.model.hasCheck) { toast('This unit is reading-only for now.'); return; }
+    var items = buildItems(lesson.model.bank.map(function (gen) { return { courseId: lesson.courseId, gen: gen }; }), 3);
+    if (!items.length) { toast('Could not build a checkpoint. Try again.'); return; }
+    state.check = {
+      courseId: lesson.courseId,
+      unitId: lesson.unitId,
+      items: items,
+      index: 0,
+      answers: [],
+      answered: false,
+      given: null,
+      correct: null,
+      correctCount: 0,
+    };
+    refreshCheckpoint();
+    var el = document.getElementById('lessonCheck');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function answerCheck(given) {
+    var session = state.check;
+    if (!session || session.answered) return;
+    var item = session.items[session.index];
+    if (!item) return;
+    var correct = QUESTIONS.grade(item.q, given);
+    session.answered = true;
+    session.given = given;
+    session.correct = correct;
+    session.answers[session.index] = { correct: correct, given: given };
+    if (correct) session.correctCount += 1;
+    STORE.recordAnswer({
+      courseId: session.courseId,
+      unitId: session.unitId,
+      topic: item.gen.topic,
+      questionId: item.gen.id,
+      correct: correct,
+      source: 'checkpoint',
+    });
+    stats = STORE.stats();
+    refreshCheckpoint();
+    refreshLessonHistory();
+  }
+
+  function nextCheck() {
+    var session = state.check;
+    if (!session || !session.answered) return;
+    if (session.index + 1 >= session.items.length) { finishCheck(); return; }
+    session.index += 1;
+    session.answered = false;
+    session.given = null;
+    session.correct = null;
+    refreshCheckpoint();
+  }
+
+  function finishCheck() {
+    var session = state.check;
+    if (!session) return;
+    var total = session.items.length;
+    var correct = session.correctCount;
+    var passed = correct >= Math.ceil(total * 0.6);
+    STORE.recordLessonCheck(session.courseId, session.unitId, { correct: correct, total: total, passed: passed });
+    state.check = null;
+    stats = STORE.stats();
+    state.scrollTarget = 'lessonCheck';
+    render();
+    toast(passed ? 'Checkpoint passed — unit mastered.' : 'Not passed yet. Review the lesson and try a fresh set.');
+  }
+
+  function answerLessonExample(given) {
+    var lesson = state.lesson;
+    if (!lesson) return;
+    var example = lessonExampleFor(CATALOG.get(lesson.courseId), CATALOG.unit(lesson.courseId, lesson.unitId), lesson.model.dataUnit);
+    if (!example.item) return;
+    var correct = QUESTIONS.grade(example.item.q, given);
+    STORE.recordAnswer({
+      courseId: lesson.courseId,
+      unitId: lesson.unitId,
+      topic: example.item.gen.topic,
+      questionId: example.item.gen.id,
+      correct: correct,
+      source: 'lesson',
+    });
+    stats = STORE.stats();
+    refreshLessonHistory();
+    var feedback = document.getElementById('lessonExampleFeedback');
+    if (feedback) {
+      feedback.innerHTML = '<p class="' + (correct ? 'example-ok' : 'example-bad') + '">' + (correct ? '✓ Correct. Now say the method out loud before you reveal the steps.' : 'Not yet. Try once more, or reveal the worked solution.') + '</p>';
+    }
+    var input = document.getElementById('lessonExampleInput');
+    if (input) {
+      input.classList.toggle('correct-input', correct);
+      input.classList.toggle('wrong-input', !correct);
+    }
+    var choiceWrap = document.querySelector('.lesson-example-choices');
+    if (choiceWrap) {
+      Array.prototype.forEach.call(choiceWrap.querySelectorAll('.choice'), function (button) {
+        var choice = button.getAttribute('data-choice');
+        button.classList.toggle('correct', choice === String(example.item.q.answer));
+        button.classList.toggle('wrong', !correct && choice === String(given));
+        button.classList.toggle('dim', choice !== String(example.item.q.answer) && choice !== String(given));
+      });
+    }
+  }
+
+  function revealLessonExample(button) {
+    var solution = document.getElementById('lessonExampleSolution');
+    if (!solution) return;
+    solution.hidden = !solution.hidden;
+    if (button) button.textContent = solution.hidden ? 'Reveal worked solution' : 'Hide worked solution';
+    if (!solution.hidden) {
+      var section = document.querySelector('[data-read-section="example"]');
+      if (section) section.setAttribute('data-revealed', '1');
+      markLessonSectionRead('example');
+    }
   }
 
   /* ---------------- practice ---------------- */
@@ -590,7 +1346,7 @@
       done: false,
     };
     if (parseHash().view !== 'practice') go('#/practice');
-    else render();
+    else render(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -603,7 +1359,14 @@
     session.given = given;
     session.correct = correct;
     session.answers[session.index] = { correct: correct, given: given };
-    STORE.recordAnswer({ courseId: item.courseId, unitId: item.gen.unit, correct: correct });
+    STORE.recordAnswer({
+      courseId: item.courseId,
+      unitId: item.gen.unit,
+      topic: item.gen.topic,
+      questionId: item.gen.id,
+      correct: correct,
+      source: 'practice',
+    });
     stats = STORE.stats();
     render();
     return true;
@@ -616,6 +1379,7 @@
       finishSession();
       return;
     }
+    questionAdvance = true;
     session.index++;
     session.answered = false;
     session.given = null;
@@ -639,7 +1403,7 @@
       seconds: seconds,
     });
     stats = STORE.stats();
-    render();
+    render(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -724,41 +1488,55 @@
 
   /* ---------------- progress ---------------- */
   function progressHTML() {
-    var touched = CATALOG.courses.filter(function (c) { return stats.courseStats[c.id] && (stats.courseStats[c.id].pinned || stats.courseStats[c.id].attempts); })
-      .sort(function (a, b) { return (stats.courseStats[b.id].lastAt || '').localeCompare(stats.courseStats[a.id].lastAt || ''); });
+    var touched = CATALOG.courses.filter(function (c) {
+      var entry = stats.courseStats[c.id];
+      return entry && (entry.pinned || entry.attempts || entry.lastAt);
+    }).sort(function (a, b) { return (stats.courseStats[b.id].lastAt || '').localeCompare(stats.courseStats[a.id].lastAt || ''); });
+
+    var readUnits = 0;
+    var masteredUnits = 0;
+    var totalUnits = 0;
+    touched.forEach(function (course) {
+      var p = progressFor(course);
+      readUnits += p.read;
+      masteredUnits += p.mastered;
+      totalUnits += p.total;
+    });
 
     var mastery = touched.length ? touched.map(function (course) {
-      var entry = stats.courseStats[course.id];
       var p = progressFor(course);
-      return '<div class="mastery-row">' +
+      return '<div class="mastery-row" title="' + esc(course.short) + ': ' + p.mastered + ' of ' + p.total + ' units mastered, ' + p.read + ' read' + (p.attempts ? ', ' + p.accuracy + '% question accuracy' : '') + '">' +
         '<a class="mastery-name" href="#/courses/' + course.id + '"><i style="background:' + course.color + '"></i><b>' + esc(course.short) + '</b></a>' +
         '<div class="mastery-bar"><div class="progressbar" style="--accent:' + course.color + '"><i style="width:' + p.pct + '%"></i></div></div>' +
-        '<span class="mastery-meta">' + p.pct + '% map</span>' +
-        '<span class="mastery-meta hide-sm">' + (p.attempts ? p.accuracy + '% correct' : 'no practice') + '</span>' +
+        '<span class="mastery-meta">' + p.read + ' / ' + p.total + ' read</span>' +
+        '<span class="mastery-meta hide-sm">' + p.mastered + ' mastered</span>' +
         '</div>';
-    }).join('') : '<div class="empty"><h3>No progress recorded yet.</h3><p>Answer a question or open a course unit, and this page starts filling in.</p><a class="btn btn-sm" href="#/practice">Try five questions</a></div>';
+    }).join('') : '<div class="empty"><h3>No progress recorded yet.</h3><p>Read a lesson or answer a question, and this page starts filling in.</p><a class="btn btn-sm" href="#/learn/algebra-1/u0">Start the first lesson</a></div>';
+
+    var log = (stats.questionLog || []).slice(0, 12);
+    var logRows = log.length ? log.map(function (entry) {
+      var course = entry.courseId ? CATALOG.get(entry.courseId) : null;
+      var unit = course && entry.unitId ? CATALOG.unit(course, entry.unitId) : null;
+      var source = answerSourceLabel(entry.source);
+      return '<tr><td>' + (entry.at ? fmtDate(entry.at) : '—') + '</td><td><b>' + esc(entry.topic || source) + '</b><span class="log-sub">' + esc(source) + '</span></td>' +
+        '<td>' + esc(course ? course.short : 'Mixed review') + (unit ? ' · ' + esc(unit.name) : '') + '</td>' +
+        '<td class="num ' + (entry.correct ? 'ok' : 'bad') + '">' + (entry.correct ? 'Correct' : 'Missed') + '</td></tr>';
+    }).join('') : '<tr><td colspan="4"><div class="log-empty">Every practice, lesson and checkpoint answer will appear here with its unit and result.</div></td></tr>';
 
     var heat = activityHTML();
 
-    var sessions = stats.progress.sessions.slice(0, 8);
-    var rows = sessions.length ? sessions.map(function (s) {
-      var pct = s.total ? Math.round((s.correct / s.total) * 100) : 0;
-      return '<tr><td>' + fmtDate(s.at) + '</td><td>' + esc(s.label) + '</td><td class="num">' + s.correct + ' / ' + s.total + '</td>' +
-        '<td class="num ' + (pct >= 70 ? 'ok' : 'bad') + '">' + pct + '%</td><td class="num">' + fmtTime(s.seconds) + '</td></tr>';
-    }).join('') : '<tr><td colspan="5" style="color:var(--muted);font-style:italic">No finished sessions yet.</td></tr>';
-
-    return pageHead('Progress', 'The honest version: questions answered, units opened, days you showed up. No grades, just evidence.', '') +
+    return pageHead('Progress', 'The honest version: sections read, checkpoints passed, questions answered. No grades, just evidence.', '') +
       '<div class="stat-grid">' +
         statCard('check', 'Questions answered', String(stats.questions), stats.correct + ' correct · ' + stats.accuracy + '% accuracy') +
-        statCard('flame', 'Current streak', stats.streak + '<small> day' + (stats.streak === 1 ? '' : 's') + '</small>', 'Longest is not tracked — yet.') +
-        statCard('clock', 'Focus time', fmtMinutes(stats.minutes), 'Course reading and practice') +
-        statCard('target', 'Today', stats.today.questions + '<small> / ' + stats.goal + '</small>', fmtMinutes(stats.today.minutes || 0) + ' today') +
+        statCard('book', 'Units read', readUnits + '<small> / ' + totalUnits + '</small>', 'Every lesson section read') +
+        statCard('target', 'Units mastered', String(masteredUnits), 'Reading complete, plus the checkpoint when available') +
+        statCard('clock', 'Focus time', fmtMinutes(stats.minutes), 'Lesson reading and practice') +
       '</div>' +
       '<div class="section-head"><h2>Mastery by course</h2><a href="#/courses">Open library</a></div>' +
       '<section class="card panel" style="margin-bottom:28px">' + mastery + '</section>' +
       heat +
-      '<div class="section-head" style="margin-top:28px"><h2>Recent sessions</h2><span class="panel-meta">Synced from Neon</span></div>' +
-      '<section class="card panel" style="overflow-x:auto"><table class="sessions-table"><thead><tr><th>Date</th><th>Session</th><th class="num">Score</th><th class="num">Percent</th><th class="num">Time</th></tr></thead><tbody>' + rows + '</tbody></table></section>';
+      '<div class="section-head" style="margin-top:28px"><h2>Recent questions</h2><span class="panel-meta">Newest first · synced from Neon</span></div>' +
+      '<section class="card panel question-log" style="overflow-x:auto"><table class="sessions-table"><thead><tr><th>Date</th><th>Question</th><th>Course · unit</th><th class="num">Result</th></tr></thead><tbody>' + logRows + '</tbody></table></section>';
   }
 
   var HEAT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -938,31 +1716,103 @@
   }
 
   /* ---------------- render ---------------- */
-  function render() {
+  var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var lastRouteKey = null;
+  var firstPaint = true;
+  var questionAdvance = false;
+
+  function routeKey(route) {
+    return route.view + '|' + (route.param || '') + '|' + (route.sub || '');
+  }
+
+  function jumpToTop() {
+    var root = document.documentElement;
+    var previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    window.scrollTo(0, 0);
+    root.style.scrollBehavior = previous;
+  }
+
+  function enterView() {
+    view.classList.remove('view-enter');
+    void view.offsetWidth;
+    view.classList.add('view-enter');
+  }
+
+  function render(animate) {
     stats = STORE.stats();
     user = STORE.currentUser() || user;
     var route = parseHash();
     if (state.session && state.session.done && route.view !== 'practice') state.session = null;
     if (route.view === 'courses' && route.param && !CATALOG.get(route.param)) route.view = 'courses';
+    if (route.view === 'learn') {
+      var lessonCourse = CATALOG.get(route.param);
+      if (!lessonCourse || !CATALOG.unit(lessonCourse.id, route.sub)) route.view = 'courses';
+    }
+    var activeLessonKey = route.view === 'learn' ? route.param + '|' + route.sub : null;
+    if (state.lesson && state.lesson.key !== activeLessonKey) stopLessonTracking();
+    if (state.check && (!activeLessonKey || state.check.courseId + '|' + state.check.unitId !== activeLessonKey)) state.check = null;
+    var key = routeKey(route);
+    var isFirstPaint = firstPaint;
+    var changed = !isFirstPaint && key !== lastRouteKey;
+    var shouldAnimate = changed || animate === true;
+    var advancingQuestion = questionAdvance;
+    questionAdvance = false;
+    lastRouteKey = key;
+    firstPaint = false;
     renderSidebar(route);
     renderTop(route);
     var html;
     switch (route.view) {
       case 'courses': html = route.param ? courseDetailHTML(route.param) : courseLibraryHTML(); break;
       case 'my-courses': html = myCoursesHTML(); break;
+      case 'learn': html = lessonHTML(route); break;
       case 'practice': html = practiceHTML(route); break;
       case 'progress': html = progressHTML(); break;
       case 'settings': html = settingsHTML(); break;
       case 'account': html = accountHTML(); break;
       default: html = overviewHTML();
     }
-    view.innerHTML = html;
-    document.title = (route.view === 'overview' ? 'Dashboard' : titleEl.textContent) + ' · Z-Math';
-    bindView(route);
+
+    function paint() {
+      if (changed) jumpToTop();
+      view.classList.remove('view-enter');
+      view.innerHTML = html;
+      document.title = (route.view === 'overview' ? 'Dashboard' : titleEl.textContent) + ' · Z-Math';
+      bindView(route);
+    }
+
+    // Crossfade between pages with the View Transitions API; everything else
+    // (filters, answers, toasts) paints instantly so the app never feels slow.
+    var canTransition = document.startViewTransition && !reduceMotion.matches && document.visibilityState === 'visible';
+    if ((shouldAnimate || advancingQuestion) && canTransition) {
+      // Name only the question card so advancing slides the card out and in
+      // while the rest of the session (header, progress) crossfades normally.
+      if (advancingQuestion) document.documentElement.classList.add('vt-question');
+      var transition = document.startViewTransition(paint);
+      if (advancingQuestion) {
+        var clearQuestionTransition = function () { document.documentElement.classList.remove('vt-question'); };
+        if (transition && transition.finished) transition.finished.then(clearQuestionTransition, clearQuestionTransition);
+        else setTimeout(clearQuestionTransition, 600);
+      }
+      return;
+    }
+    paint();
+    if (advancingQuestion) {
+      var qCard = view.querySelector('.q-card');
+      if (qCard) qCard.classList.add('q-enter');
+    } else if (shouldAnimate || isFirstPaint) {
+      enterView();
+    }
   }
 
   function bindView(route) {
     if (route.view === 'progress') loadActivity();
+    if (route.view === 'learn') {
+      var lessonCourse = CATALOG.get(route.param);
+      var lessonUnit = lessonCourse ? CATALOG.unit(lessonCourse.id, route.sub) : null;
+      if (lessonCourse && lessonUnit) bindLesson(lessonCourse, lessonUnit);
+    }
     if (route.view === 'practice' && !state.session) {
       var courseSelect = document.getElementById('practiceCourse');
       var unitSelect = document.getElementById('practiceUnit');
@@ -1058,7 +1908,7 @@
     if (action === 'exit') {
       event.preventDefault();
       state.session = null;
-      go('#/practice');
+      go('#/practice', true);
       return;
     }
 
@@ -1096,14 +1946,52 @@
         label: session.label + ' · retry',
         done: false,
       };
-      render();
+      render(true);
       return;
     }
 
-    if (action === 'mark-unit') {
-      STORE.markUnitDone(target.getAttribute('data-course'), target.getAttribute('data-unit'), target.getAttribute('data-done') === '1');
-      stats = STORE.stats();
-      render();
+    if (action === 'lesson-example-check') {
+      event.preventDefault();
+      var exampleInput = document.getElementById('lessonExampleInput');
+      var exampleValue = exampleInput ? exampleInput.value : '';
+      if (!String(exampleValue).trim()) { toast('Type an answer first.'); if (exampleInput) exampleInput.focus(); return; }
+      answerLessonExample(exampleValue);
+      return;
+    }
+
+    if (action === 'lesson-example-choice') {
+      answerLessonExample(target.getAttribute('data-choice'));
+      return;
+    }
+
+    if (action === 'lesson-example-reveal') {
+      event.preventDefault();
+      revealLessonExample(target);
+      return;
+    }
+
+    if (action === 'start-check') {
+      event.preventDefault();
+      startCheck();
+      return;
+    }
+
+    if (action === 'check-choice') {
+      answerCheck(target.getAttribute('data-choice'));
+      return;
+    }
+
+    if (action === 'check-answer') {
+      event.preventDefault();
+      var checkInput = document.getElementById('checkAnswerInput');
+      var checkValue = checkInput ? checkInput.value : '';
+      if (!String(checkValue).trim()) { toast('Type an answer first.'); if (checkInput) checkInput.focus(); return; }
+      answerCheck(checkValue);
+      return;
+    }
+
+    if (action === 'check-next') {
+      nextCheck();
       return;
     }
 
@@ -1292,13 +2180,38 @@
     next.focus();
   });
 
+  var APP_ROUTE = /^\/(?:dashboard|courses|practice|learn|progress|settings|account|my-courses)(?:\/|$)/;
+
+  // Sidebar and content links point at real paths (/courses, /practice/...) so a
+  // reload works, but inside the app they should swap views in place, never reload.
+  function appRouteHref(link) {
+    if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return '';
+    var href = link.getAttribute('href') || '';
+    if (!href || href.charAt(0) === '#') return '';
+    var url;
+    try { url = new URL(href, location.href); } catch (e) { return ''; }
+    if (url.origin !== location.origin) return '';
+    var pathname = url.pathname.replace(/\/+$/, '') || '/dashboard';
+    if (!APP_ROUTE.test(pathname)) return '';
+    return pathname + url.hash;
+  }
+
   document.addEventListener('click', function (event) {
     if (event.defaultPrevented) return;
-    var routeLink = event.target.closest('a[href^="#/"]');
-    if (routeLink) {
-      event.preventDefault();
-      go(routeLink.getAttribute('href'));
-      return;
+    var routeLink = event.target.closest('a[href]');
+    if (routeLink && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+      var href = routeLink.getAttribute('href') || '';
+      if (href.indexOf('#/') === 0) {
+        event.preventDefault();
+        go(href);
+        return;
+      }
+      var appHref = appRouteHref(routeLink);
+      if (appHref) {
+        event.preventDefault();
+        go(appHref);
+        return;
+      }
     }
     if (!event.target.closest('.sidebar-course-row')) closeCourseMenus();
     if (event.target.closest('[data-menu]')) {

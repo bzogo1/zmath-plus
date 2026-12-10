@@ -26,11 +26,12 @@
 
   function blankProgress() {
     return {
-      version: 1,
+      version: 2,
       createdAt: new Date().toISOString(),
       courses: {},
       days: {},
       sessions: [],
+      answers: [],
       settings: { dailyGoal: 20 },
     };
   }
@@ -39,13 +40,70 @@
     return value && typeof value === 'object' && !Array.isArray(value);
   }
 
+  function normalizeSections(value) {
+    var sections = isObject(value) ? value : {};
+    Object.keys(sections).forEach(function (id) {
+      var entry = sections[id];
+      if (!isObject(entry)) {
+        sections[id] = { at: nowISO(), seconds: 0 };
+        return;
+      }
+      entry.at = entry.at || nowISO();
+      entry.seconds = Math.max(0, Number(entry.seconds) || 0);
+    });
+    return sections;
+  }
+
+  function normalizeUnitEvidence(unit) {
+    if (!isObject(unit)) return null;
+    // Old versions let students tick a unit off by hand. Completion now has
+    // to be earned through reading and a checkpoint, so discard the flag.
+    delete unit.done;
+    delete unit.doneAt;
+    unit.read = isObject(unit.read) ? unit.read : {};
+    unit.read.sections = normalizeSections(unit.read.sections);
+    unit.read.required = Array.isArray(unit.read.required)
+      ? unit.read.required.filter(function (id) { return typeof id === 'string'; })
+      : [];
+    unit.read.seconds = Math.max(0, Number(unit.read.seconds) || 0);
+    if (isObject(unit.checkpoint)) {
+      unit.checkpoint.attempts = Math.max(0, Number(unit.checkpoint.attempts) || 0);
+      unit.checkpoint.correct = Math.max(0, Number(unit.checkpoint.correct) || 0);
+      unit.checkpoint.total = Math.max(0, Number(unit.checkpoint.total) || 0);
+      unit.checkpoint.best = Math.max(0, Number(unit.checkpoint.best) || 0);
+      unit.checkpoint.passed = !!unit.checkpoint.passed;
+      unit.checkpoint.history = Array.isArray(unit.checkpoint.history) ? unit.checkpoint.history.slice(0, 12) : [];
+    } else {
+      unit.checkpoint = null;
+    }
+    unit.answers = Array.isArray(unit.answers) ? unit.answers.slice(0, 30) : [];
+    unit.requiresCheck = !!unit.requiresCheck;
+    return unit;
+  }
+
   function normalizeProgress(value) {
     var progress = isObject(value) ? value : blankProgress();
-    progress.version = 1;
+    progress.version = 2;
     if (!progress.createdAt) progress.createdAt = new Date().toISOString();
     progress.courses = isObject(progress.courses) ? progress.courses : {};
+    Object.keys(progress.courses).forEach(function (courseId) {
+      var course = progress.courses[courseId];
+      if (!isObject(course)) {
+        delete progress.courses[courseId];
+        return;
+      }
+      course.units = isObject(course.units) ? course.units : {};
+      Object.keys(course.units).forEach(function (unitId) {
+        var unit = normalizeUnitEvidence(course.units[unitId]);
+        if (!unit) delete course.units[unitId];
+        else course.units[unitId] = unit;
+      });
+    });
     progress.days = isObject(progress.days) ? progress.days : {};
     progress.sessions = Array.isArray(progress.sessions) ? progress.sessions : [];
+    progress.answers = Array.isArray(progress.answers)
+      ? progress.answers.filter(isObject).slice(0, 200)
+      : [];
     progress.settings = isObject(progress.settings) ? progress.settings : { dailyGoal: 20 };
     if (!progress.settings.dailyGoal) progress.settings.dailyGoal = 20;
     return progress;
@@ -578,20 +636,120 @@
     persist();
   }
 
-  function markUnitDone(courseId, unitId, done) {
-    if (!state.user) return;
+  function lessonUnit(courseId, unitId) {
     var progress = state.progress;
     var course = progress.courses[courseId] || { units: {} };
     course.units = isObject(course.units) ? course.units : {};
     var unit = course.units[unitId] || {};
-    unit.done = !!done;
-    if (unit.done && !unit.seen) unit.seen = true;
-    unit.doneAt = unit.done ? nowISO() : null;
     course.units[unitId] = unit;
+    progress.courses[courseId] = course;
+    return { course: course, unit: unit };
+  }
+
+  function bumpMinutes(courseId, minutes) {
+    if (!minutes) return;
+    var progress = state.progress;
+    var key = dateKey();
+    var day = progress.days[key] || { questions: 0, correct: 0, minutes: 0, sessions: 0 };
+    day.minutes = Math.round(((day.minutes || 0) + minutes) * 100) / 100;
+    progress.days[key] = day;
+    if (courseId) {
+      var course = progress.courses[courseId] || { units: {} };
+      course.minutes = Math.round(((course.minutes || 0) + minutes) * 100) / 100;
+      progress.courses[courseId] = course;
+    }
+  }
+
+  function markLessonSection(courseId, unitId, sectionId, requiredIds, requiresCheck, seconds) {
+    if (!state.user || !courseId || !unitId || !sectionId) return false;
+    var pair = lessonUnit(courseId, unitId);
+    var course = pair.course;
+    var unit = pair.unit;
+    if (!isObject(unit.read)) unit.read = { sections: {}, required: [], seconds: 0 };
+    unit.read.sections = isObject(unit.read.sections) ? unit.read.sections : {};
+    if (!unit.read.sections[sectionId]) {
+      unit.read.sections[sectionId] = { at: nowISO(), seconds: Math.max(0, Math.round(seconds || 0)) };
+    }
+    if (Array.isArray(requiredIds) && requiredIds.length) unit.read.required = requiredIds.slice();
+    unit.requiresCheck = !!requiresCheck;
+    unit.seen = true;
+    unit.seenAt = unit.seenAt || nowISO();
     course.pinned = true;
     course.archived = false;
-    progress.courses[courseId] = course;
+    course.lastAt = nowISO();
+    course.lastUnit = unitId;
+    // Time is credited by addReadingTime on a heartbeat while the lesson is open,
+    // not here, so a section mark cannot double-count the same minutes.
     persist();
+    return true;
+  }
+
+  function addReadingTime(courseId, unitId, seconds) {
+    if (!state.user || !courseId || !unitId || !seconds) return;
+    var pair = lessonUnit(courseId, unitId);
+    if (!isObject(pair.unit.read)) pair.unit.read = { sections: {}, required: [], seconds: 0 };
+    pair.unit.read.seconds = Math.max(0, Number(pair.unit.read.seconds) || 0) + Math.max(0, Math.round(seconds));
+    pair.course.lastAt = nowISO();
+    bumpMinutes(courseId, Math.max(0, Number(seconds) || 0) / 60);
+    persist();
+  }
+
+  function recordLessonCheck(courseId, unitId, result) {
+    if (!state.user || !courseId || !unitId) return false;
+    var pair = lessonUnit(courseId, unitId);
+    var unit = pair.unit;
+    var total = Math.max(0, Number(result && result.total) || 0);
+    var correct = Math.max(0, Math.min(total, Number(result && result.correct) || 0));
+    var pct = total ? Math.round((correct / total) * 100) : 0;
+    var passed = !!(result && result.passed) || (total > 0 && correct / total >= 0.7);
+    if (!isObject(unit.checkpoint)) {
+      unit.checkpoint = { attempts: 0, correct: 0, total: 0, best: 0, passed: false, at: null, history: [] };
+    }
+    var check = unit.checkpoint;
+    check.attempts = (Number(check.attempts) || 0) + 1;
+    check.correct = correct;
+    check.total = total;
+    check.best = Math.max(Number(check.best) || 0, pct);
+    check.passed = !!check.passed || passed;
+    check.at = nowISO();
+    check.history = [{ at: check.at, correct: correct, total: total, passed: passed }].concat(check.history || []).slice(0, 12);
+    unit.seen = true;
+    unit.requiresCheck = true;
+    pair.course.pinned = true;
+    pair.course.archived = false;
+    pair.course.lastAt = nowISO();
+    pair.course.lastUnit = unitId;
+    persist();
+    return { passed: passed, pct: pct };
+  }
+
+  function unitEvidence(entry) {
+    entry = isObject(entry) ? entry : {};
+    var read = isObject(entry.read) ? entry.read : {};
+    var sections = isObject(read.sections) ? read.sections : {};
+    var required = Array.isArray(read.required) ? read.required : [];
+    var readCount = 0;
+    if (required.length) {
+      required.forEach(function (id) { if (sections[id]) readCount += 1; });
+    } else {
+      readCount = Object.keys(sections).length;
+    }
+    var readTotal = required.length || readCount;
+    var readDone = readTotal > 0 && readCount >= readTotal;
+    var check = isObject(entry.checkpoint) ? entry.checkpoint : null;
+    var passed = !!(check && check.passed);
+    var needsCheck = !!entry.requiresCheck;
+    return {
+      readDone: readDone,
+      readCount: readCount,
+      readTotal: readTotal,
+      readPct: readTotal ? Math.round((readCount / readTotal) * 100) : 0,
+      readSeconds: Math.max(0, Number(read.seconds) || 0),
+      check: check,
+      passed: passed,
+      needsCheck: needsCheck,
+      mastered: readDone && (!needsCheck || passed),
+    };
   }
 
   function recordAnswer(info) {
@@ -603,6 +761,19 @@
     day.questions += 1;
     if (info.correct) day.correct += 1;
     progress.days[key] = day;
+
+    var record = {
+      at: at,
+      courseId: info.courseId || null,
+      unitId: info.unitId || null,
+      topic: info.topic || '',
+      questionId: info.questionId || '',
+      source: info.source || 'practice',
+      correct: !!info.correct,
+    };
+    progress.answers = Array.isArray(progress.answers) ? progress.answers : [];
+    progress.answers.unshift(record);
+    progress.answers = progress.answers.slice(0, 200);
 
     if (info.courseId) {
       var course = progress.courses[info.courseId] || { units: {} };
@@ -618,6 +789,9 @@
         unit.correct = (unit.correct || 0) + (info.correct ? 1 : 0);
         unit.practiced = true;
         unit.lastAt = at;
+        unit.answers = Array.isArray(unit.answers) ? unit.answers : [];
+        unit.answers.unshift(record);
+        unit.answers = unit.answers.slice(0, 30);
         course.units[info.unitId] = unit;
       }
       progress.courses[info.courseId] = course;
@@ -729,6 +903,7 @@
         correct: course.correct || 0,
         minutes: course.minutes || 0,
         lastAt: course.lastAt || null,
+        lastUnit: course.lastUnit || null,
         pinned: !!course.pinned,
         archived: !!course.archived,
         units: course.units || {},
@@ -748,24 +923,39 @@
       week: week,
       courseStats: courseStats,
       lastCourse: lastCourse,
+      questionLog: (progress.answers || []).slice(0, 16),
     };
   }
 
   function courseProgress(entry, totalUnits) {
     var units = (entry && entry.units) || {};
     var seen = 0;
-    var done = 0;
+    var opened = 0;
+    var readDone = 0;
+    var mastered = 0;
+    var readCount = 0;
+    var readTotal = 0;
     Object.keys(units).forEach(function (id) {
-      if (units[id].seen || units[id].done || units[id].practiced) seen++;
-      if (units[id].done) done++;
+      var unit = units[id] || {};
+      var evidence = unitEvidence(unit);
+      if (unit.seen || unit.practiced || unit.attempts || evidence.readCount) seen++;
+      if (unit.seen || evidence.readCount) opened++;
+      if (evidence.readDone) readDone++;
+      if (evidence.mastered) mastered++;
+      readCount += evidence.readCount;
+      readTotal += evidence.readTotal;
     });
     var total = Math.max(1, totalUnits || 1);
-    var score = Math.min(100, Math.round(((seen * 0.4 + done) / total) * 100));
     return {
       seen: Math.min(seen, total),
-      done: Math.min(done, total),
+      opened: Math.min(opened, total),
+      done: Math.min(mastered, total),
+      mastered: Math.min(mastered, total),
+      read: Math.min(readDone, total),
       total: totalUnits || 0,
-      pct: score,
+      pct: Math.min(100, Math.round((mastered / total) * 100)),
+      // Course reading is measured in completed units, matching the "units read" label.
+      readPct: Math.min(100, Math.round((readDone / total) * 100)),
       attempts: (entry && entry.attempts) || 0,
       correct: (entry && entry.correct) || 0,
       accuracy: entry && entry.attempts ? Math.round((entry.correct / entry.attempts) * 100) : 0,
@@ -789,6 +979,10 @@
     state.settings = { dailyGoal: 20 };
     state.progress.settings = state.settings;
     persist();
+  }
+
+  function getAnswers() {
+    return state.user && Array.isArray(state.progress.answers) ? state.progress.answers.slice() : [];
   }
 
   function flushNow() {
@@ -825,7 +1019,11 @@
     touchCourse: touchCourse,
     pinCourse: pinCourse,
     archiveCourse: archiveCourse,
-    markUnitDone: markUnitDone,
+    markLessonSection: markLessonSection,
+    addReadingTime: addReadingTime,
+    recordLessonCheck: recordLessonCheck,
+    unitEvidence: unitEvidence,
+    getAnswers: getAnswers,
     recordAnswer: recordAnswer,
     recordSession: recordSession,
     addMinutes: addMinutes,

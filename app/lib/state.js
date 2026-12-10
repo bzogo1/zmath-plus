@@ -3,11 +3,12 @@ import { deleteUserAvatars } from './storage.js';
 
 export function blankProgress() {
   return {
-    version: 1,
+    version: 2,
     createdAt: new Date().toISOString(),
     courses: {},
     days: {},
     sessions: [],
+    answers: [],
     settings: { dailyGoal: 20 },
   };
 }
@@ -16,13 +17,70 @@ function isObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function normalizeSections(value) {
+  const sections = isObject(value) ? value : {};
+  Object.keys(sections).forEach((id) => {
+    const entry = sections[id];
+    if (!isObject(entry)) {
+      sections[id] = { at: new Date().toISOString(), seconds: 0 };
+      return;
+    }
+    entry.at = entry.at || new Date().toISOString();
+    entry.seconds = Math.max(0, Number(entry.seconds) || 0);
+  });
+  return sections;
+}
+
+function normalizeUnitEvidence(unit) {
+  if (!isObject(unit)) return null;
+  // Manual "Mark done" flags are intentionally dropped: completion is derived
+  // from read sections plus a passed checkpoint.
+  delete unit.done;
+  delete unit.doneAt;
+  unit.read = isObject(unit.read) ? unit.read : {};
+  unit.read.sections = normalizeSections(unit.read.sections);
+  unit.read.required = Array.isArray(unit.read.required)
+    ? unit.read.required.filter((id) => typeof id === 'string')
+    : [];
+  unit.read.seconds = Math.max(0, Number(unit.read.seconds) || 0);
+  if (isObject(unit.checkpoint)) {
+    unit.checkpoint.attempts = Math.max(0, Number(unit.checkpoint.attempts) || 0);
+    unit.checkpoint.correct = Math.max(0, Number(unit.checkpoint.correct) || 0);
+    unit.checkpoint.total = Math.max(0, Number(unit.checkpoint.total) || 0);
+    unit.checkpoint.best = Math.max(0, Number(unit.checkpoint.best) || 0);
+    unit.checkpoint.passed = !!unit.checkpoint.passed;
+    unit.checkpoint.history = Array.isArray(unit.checkpoint.history) ? unit.checkpoint.history.slice(0, 12) : [];
+  } else {
+    unit.checkpoint = null;
+  }
+  unit.answers = Array.isArray(unit.answers) ? unit.answers.slice(0, 30) : [];
+  unit.requiresCheck = !!unit.requiresCheck;
+  return unit;
+}
+
 export function normalizeProgress(value) {
   const progress = isObject(value) ? value : blankProgress();
-  progress.version = 1;
+  progress.version = 2;
   if (!progress.createdAt) progress.createdAt = new Date().toISOString();
   progress.courses = isObject(progress.courses) ? progress.courses : {};
+  Object.keys(progress.courses).forEach((courseId) => {
+    const course = progress.courses[courseId];
+    if (!isObject(course)) {
+      delete progress.courses[courseId];
+      return;
+    }
+    course.units = isObject(course.units) ? course.units : {};
+    Object.keys(course.units).forEach((unitId) => {
+      const unit = normalizeUnitEvidence(course.units[unitId]);
+      if (!unit) delete course.units[unitId];
+      else course.units[unitId] = unit;
+    });
+  });
   progress.days = isObject(progress.days) ? progress.days : {};
   progress.sessions = Array.isArray(progress.sessions) ? progress.sessions : [];
+  progress.answers = Array.isArray(progress.answers)
+    ? progress.answers.filter(isObject).slice(0, 200)
+    : [];
   progress.settings = isObject(progress.settings) ? progress.settings : { dailyGoal: 20 };
   if (!progress.settings.dailyGoal) progress.settings.dailyGoal = 20;
   return progress;

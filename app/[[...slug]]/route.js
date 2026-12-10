@@ -117,7 +117,7 @@ async function resolve(slug, pathname) {
 
   if (
     clean === 'dashboard' ||
-    /^(courses|practice)(\/[^/]+)*$/.test(clean) ||
+    /^(courses|practice|learn)(\/[^/]+)*$/.test(clean) ||
     /^(progress|settings|account|my-courses)$/.test(clean)
   ) {
     return serveHtml(path.join(SITE_DIR, 'dashboard', 'index.html'), pathname);

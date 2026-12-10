@@ -70,6 +70,16 @@ export const SITE_NAV_STYLE = `<style id="zsitebar-style">
 html{scroll-padding-top:calc(var(--zsitebar-h) + 12px)}
 body > header .zm-count{top:calc(var(--zsitebar-h) + 8px)!important}
 @media (max-width:680px){#zsitebar .zsitebar-in{padding:5px 10px;gap:8px}#zsitebar .zsitebar-brand{font-size:19px}#zsitebar .zsitebar-links a{font-size:14.5px;padding:4px 8px}#zsitebar .zsitebar-signin{font-size:14.5px;padding:4px 8px}}
+/* Page transitions: cross-document navigations fade the new page over the old
+   one, so there is no white flash or loading state between pages. */
+@view-transition{navigation:auto}
+::view-transition-old(root){animation:none;opacity:1}
+::view-transition-new(root){animation:zsite-vt-in .28s cubic-bezier(.22,.61,.36,1) both}
+@keyframes zsite-vt-in{from{opacity:0}to{opacity:1}}
+@keyframes zsite-page-in{from{opacity:0}to{opacity:1}}
+body{animation:zsite-page-in .32s cubic-bezier(.22,.61,.36,1) both}
+html.vt-arrival body{animation:none}
+@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none!important}body{animation:none!important}}
 @media print{#zsitebar{display:none}}
 </style>`;
 
@@ -96,6 +106,9 @@ ${signIn}
 <script id="zsitebar-js">(function(){
   var bar = document.getElementById('zsitebar');
   if (!bar) return;
+  addEventListener('pagereveal', function (e) {
+    if (e && e.viewTransition) document.documentElement.classList.add('vt-arrival');
+  });
   function fit(){
     var h = bar.offsetHeight || 44;
     document.documentElement.style.setProperty('--zsitebar-h', h + 'px');
