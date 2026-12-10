@@ -22,7 +22,8 @@
     filter: 'All',
     practice: { course: 'algebra-1', unit: 'all', length: 10 },
     session: null,
-    profileImageUrl: '',
+    activity: null,
+    activityStatus: 'idle',
   };
 
   function startApp() {
@@ -51,24 +52,50 @@
   }
 
   function siteUrl(path) {
-    var base = location.pathname.replace(/\/dashboard\/.*$/, '');
-    return base + '/' + String(path || '').replace(/^\//, '');
+    return '/' + String(path || '').replace(/^\//, '');
   }
 
   function courseUrl(courseId, unitId) {
     return siteUrl(courseId + '/') + (unitId ? '#' + unitId : '');
   }
 
-  function parseHash() {
-    var raw = (location.hash || '').replace(/^#\/?/, '');
-    if (!raw) return { view: 'overview' };
-    var parts = raw.split('/');
+  function parseRoute(raw) {
+    var parts = raw.split('/').filter(Boolean);
     return { view: parts[0] || 'overview', param: decodeURIComponent(parts[1] || ''), sub: decodeURIComponent(parts[2] || '') };
   }
 
+  function parseHash() {
+    var legacyHash = (location.hash || '').replace(/^#\/?/, '');
+    if (legacyHash) return parseRoute(legacyHash);
+    var pathname = location.pathname.replace(/\/+$/, '');
+    if (!pathname || pathname === '/dashboard') return { view: 'overview' };
+    return parseRoute(pathname);
+  }
+
+  function routePath(route) {
+    var base = {
+      overview: '/dashboard',
+      courses: '/courses',
+      practice: '/practice',
+      progress: '/progress',
+      settings: '/settings',
+      account: '/account',
+      'my-courses': '/my-courses',
+    }[route.view] || '/dashboard';
+    if (route.param && (route.view === 'courses' || route.view === 'practice')) {
+      base += '/' + encodeURIComponent(route.param);
+      if (route.sub && route.view === 'practice') base += '/' + encodeURIComponent(route.sub);
+    }
+    return base;
+  }
+
   function go(hash) {
-    if (location.hash === hash) render();
-    else location.hash = hash;
+    var route = parseRoute(String(hash || '').replace(/^#\/?/, ''));
+    var path = routePath(route);
+    if (location.pathname !== path || location.hash) history.pushState(null, '', path);
+    sidebar.classList.remove('open');
+    scrim.classList.remove('show');
+    render();
   }
 
   function toast(message) {
@@ -148,34 +175,48 @@
     var courseLinks = courses.length
       ? courses.map(function (course) {
           var p = progressFor(course);
-          return '<a class="sidebar-course" href="#/courses/' + course.id + '">' +
-            '<span class="scourse-top"><i class="scourse-dot" style="background:' + course.color + '"></i>' +
-            '<span class="scourse-name">' + esc(course.short) + '</span></span>' +
-            '<span class="scourse-bar"><i style="width:' + p.pct + '%"></i></span></a>';
+          var label = esc(course.short);
+          return '<div class="sidebar-course-row">' +
+            '<a class="sidebar-course" href="#/courses/' + course.id + '" title="' + esc(course.title) + '">' +
+              '<span class="scourse-top"><i class="scourse-dot" style="background:' + course.color + '"></i>' +
+              '<span class="scourse-name">' + label + '</span>' +
+              (p.pct ? '<span class="scourse-pct">' + p.pct + '%</span>' : '') + '</span>' +
+              '<span class="scourse-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p.pct + '" aria-label="' + label + ' progress" title="' + p.done + ' of ' + p.total + ' units done"><i style="width:' + p.pct + '%"></i></span></a>' +
+            '<button class="course-menu-trigger" type="button" data-action="course-menu" aria-label="Options for ' + label + '" aria-haspopup="menu" aria-expanded="false">' +
+              '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>' +
+            '</button>' +
+            '<div class="course-menu" role="menu" aria-label="Options for ' + label + '">' +
+              '<a role="menuitem" href="#/courses/' + course.id + '">Open course</a>' +
+              '<a role="menuitem" href="#/practice/' + course.id + '">Practice</a>' +
+              '<div class="course-menu-sep" role="separator"></div>' +
+              '<button type="button" role="menuitem" data-action="archive-course" data-course="' + course.id + '">Archive</button>' +
+              '<button type="button" role="menuitem" class="danger" data-action="remove-course" data-course="' + course.id + '">Remove</button>' +
+            '</div>' +
+          '</div>';
         }).join('')
       : '<p class="sidebar-empty">No courses yet. <a href="#/courses">Browse the library</a> to add one.</p>';
 
     sidebar.innerHTML =
-      '<a class="brand" href="#/overview">' +
+      '<a class="brand" href="/dashboard">' +
         '<span class="brand-mark"><span class="brand-z" aria-hidden="true">Z</span><span class="brand-name">-Math</span></span>' +
         '<span class="brand-sub">Learning studio</span>' +
       '</a>' +
       '<div class="sidebar-scroll">' +
         '<p class="nav-label">Study</p>' +
-        navItem('#/overview', 'home', 'Overview', active === 'overview') +
-        navItem('#/courses', 'book', 'Courses', active === 'courses') +
-        navItem('#/practice', 'spark', 'Practice', active === 'practice', '∞') +
-        navItem('#/progress', 'chart', 'Progress', active === 'progress') +
+        navItem('/dashboard', 'home', 'Dashboard', active === 'overview') +
+        navItem('/courses', 'book', 'Courses', active === 'courses') +
+        navItem('/practice', 'spark', 'Practice', active === 'practice', '∞') +
+        navItem('/progress', 'chart', 'Progress', active === 'progress') +
         navItem(siteUrl(''), 'book', 'All course books', false) +
-        '<p class="nav-label">My Courses</p>' +
+        navItem('/my-courses', 'book', 'My Courses', active === 'my-courses', courses.length || '') +
         courseLinks +
         '<p class="nav-label">Settings</p>' +
-        navItem('#/settings', 'gear', 'Settings', active === 'settings') +
-        navItem('#/account', 'user', 'Account', active === 'account') +
+        navItem('/settings', 'gear', 'Settings', active === 'settings') +
+        navItem('/account', 'user', 'Account', active === 'account') +
       '</div>' +
       '<div class="sidebar-foot">' +
         '<div class="sidebar-user">' +
-          '<span class="avatar">' + esc(user.initials) + '</span>' +
+          '<span class="avatar">' + (user.avatarUrl ? '<img src="' + esc(user.avatarUrl) + '" alt="">' : esc(user.initials)) + '</span>' +
           '<span class="who"><b>' + esc(user.name) + '</b><span>' + esc(user.email) + '</span></span>' +
           '<button class="icon-btn" type="button" data-action="signout" title="Sign out" aria-label="Sign out">' + ICONS.logout + '</button>' +
         '</div>' +
@@ -183,7 +224,7 @@
   }
 
   function renderTop(route) {
-    var crumb = 'Overview';
+    var crumb = 'Dashboard';
     if (route.view === 'courses') {
       var course = route.param ? CATALOG.get(route.param) : null;
       crumb = course ? course.short : 'Courses';
@@ -195,6 +236,8 @@
       crumb = 'Settings';
     } else if (route.view === 'account') {
       crumb = 'Account';
+    } else if (route.view === 'my-courses') {
+      crumb = 'My Courses';
     }
     titleEl.textContent = crumb;
     actionsEl.innerHTML =
@@ -342,6 +385,34 @@
     return pageHead('Course library', 'Fifteen course books, one place to keep track. Open any book; progress follows you.', '<a class="btn" href="#/practice">' + ICONS.spark + 'Practice</a>') +
       '<div class="tabs">' + tabs + '</div>' +
       '<div class="course-grid">' + cards + '</div>';
+  }
+
+  function managedCourseCard(course, archived) {
+    return '<div class="managed-course">' + courseCard(course) +
+      '<button class="btn btn-ghost btn-sm course-manage-action" type="button" data-action="archive-course" data-course="' + course.id + '" data-archived="' + (archived ? '1' : '0') + '">' +
+      (archived ? 'Restore to in progress' : 'Archive') + '</button></div>';
+  }
+
+  function myCoursesHTML() {
+    var active = CATALOG.courses.filter(function (course) {
+      var entry = stats.courseStats[course.id];
+      return entry && entry.pinned && !entry.archived;
+    });
+    var archived = CATALOG.courses.filter(function (course) {
+      var entry = stats.courseStats[course.id];
+      return entry && entry.archived;
+    });
+    var activeCards = active.length
+      ? active.map(function (course) { return managedCourseCard(course, false); }).join('')
+      : '<div class="empty" style="grid-column:1/-1"><h3>No courses in progress.</h3><p>Add a course from the library to keep it here.</p><a class="btn btn-sm" href="/courses">Browse courses</a></div>';
+    var archivedCards = archived.length
+      ? archived.map(function (course) { return managedCourseCard(course, true); }).join('')
+      : '<div class="empty" style="grid-column:1/-1"><h3>No archived courses.</h3><p>Courses you archive will be kept here, along with their progress.</p></div>';
+    return pageHead('My Courses', 'Keep track of courses you are studying and revisit archived ones at any time.', '<a class="btn btn-ghost" href="/courses">Browse courses</a>') +
+      '<div class="section-head"><h2>In progress</h2><span class="panel-meta">' + active.length + ' courses</span></div>' +
+      '<div class="course-grid managed-course-grid">' + activeCards + '</div>' +
+      '<div class="section-head" style="margin-top:30px"><h2>Archived</h2><span class="panel-meta">' + archived.length + ' courses</span></div>' +
+      '<div class="course-grid managed-course-grid">' + archivedCards + '</div>';
   }
 
   function pageHead(title, lede, actions) {
@@ -518,7 +589,7 @@
       label: scope.courseId === 'mixed' ? 'Mixed review' : (topicLabel ? course.short + ' · ' + topicLabel : course.short),
       done: false,
     };
-    if (location.hash.indexOf('#/practice') !== 0) location.hash = '#/practice';
+    if (parseHash().view !== 'practice') go('#/practice');
     else render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -667,7 +738,7 @@
         '</div>';
     }).join('') : '<div class="empty"><h3>No progress recorded yet.</h3><p>Answer a question or open a course unit, and this page starts filling in.</p><a class="btn btn-sm" href="#/practice">Try five questions</a></div>';
 
-    var heat = heatmapHTML();
+    var heat = activityHTML();
 
     var sessions = stats.progress.sessions.slice(0, 8);
     var rows = sessions.length ? sessions.map(function (s) {
@@ -686,29 +757,119 @@
       '<div class="section-head"><h2>Mastery by course</h2><a href="#/courses">Open library</a></div>' +
       '<section class="card panel" style="margin-bottom:28px">' + mastery + '</section>' +
       heat +
-      '<div class="section-head" style="margin-top:28px"><h2>Recent sessions</h2><span class="panel-meta">Saved on this device</span></div>' +
+      '<div class="section-head" style="margin-top:28px"><h2>Recent sessions</h2><span class="panel-meta">Synced from Neon</span></div>' +
       '<section class="card panel" style="overflow-x:auto"><table class="sessions-table"><thead><tr><th>Date</th><th>Session</th><th class="num">Score</th><th class="num">Percent</th><th class="num">Time</th></tr></thead><tbody>' + rows + '</tbody></table></section>';
   }
 
-  function heatmapHTML() {
+  var HEAT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var HEAT_WEEKDAYS = ['', 'Mon', '', 'Wed', '', 'Fri', ''];
+  var HEAT_STEP = 15; // 12px cell + 3px gap; keep in sync with app.css
+
+  function yearRange() {
+    var end = new Date();
+    end.setHours(12, 0, 0, 0);
+    var start = new Date(end);
+    start.setDate(start.getDate() - 364);
+    return { start: start, end: end };
+  }
+
+  function activityByDay() {
+    var byDay = {};
+    var remote = state.activity && state.activity.days;
+    if (Array.isArray(remote)) {
+      remote.forEach(function (day) {
+        if (day && day.date) byDay[day.date] = day;
+      });
+    }
+    var local = (stats.progress && stats.progress.days) || {};
+    Object.keys(local).forEach(function (key) {
+      var here = local[key] || {};
+      var there = byDay[key] || {};
+      byDay[key] = {
+        date: key,
+        questions: Math.max(Number(there.questions) || 0, Number(here.questions) || 0),
+        correct: Math.max(Number(there.correct) || 0, Number(here.correct) || 0),
+        minutes: Math.max(Number(there.minutes) || 0, Number(here.minutes) || 0),
+        sessions: Math.max(Number(there.sessions) || 0, Number(here.sessions) || 0),
+      };
+    });
+    return byDay;
+  }
+
+  function loadActivity() {
+    if (state.activityStatus !== 'idle' || !STORE.isSignedIn()) return;
+    var range = yearRange();
+    state.activityStatus = 'loading';
+    STORE.activity(STORE.dateKey(range.start), STORE.dateKey(range.end)).then(function (data) {
+      state.activity = data;
+      state.activityStatus = data ? 'ready' : 'error';
+      if (data && parseHash().view === 'progress') render();
+    }).catch(function () {
+      state.activityStatus = 'error';
+    });
+  }
+
+  function activityHTML() {
+    var range = yearRange();
+    var start = range.start;
+    var end = range.end;
+    var byDay = activityByDay();
+    var todayKey = STORE.dateKey(new Date());
+
+    var gridStart = new Date(start);
+    gridStart.setDate(gridStart.getDate() - gridStart.getDay());
+    var gridEnd = new Date(end);
+    gridEnd.setDate(gridEnd.getDate() + (6 - gridEnd.getDay()));
+    var weeks = Math.round(Math.round((gridEnd - gridStart) / 86400000) / 7);
+
     var cells = '';
     var total = 0;
     var activeDays = 0;
-    for (var i = 83; i >= 0; i--) {
-      var key = STORE.dayKey(-i);
-      var day = stats.progress.days[key];
-      var q = day ? day.questions || 0 : 0;
-      total += q;
-      if (q) activeDays++;
-      var level = q === 0 ? '' : q <= 3 ? 'l1' : q <= 7 ? 'l2' : q <= 14 ? 'l3' : 'l4';
-      var date = new Date();
-      date.setDate(date.getDate() - i);
-      cells += '<span class="heat-cell ' + level + '" title="' + date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ': ' + q + ' questions"></span>';
+    for (var i = 0; i < weeks * 7; i++) {
+      var day = new Date(gridStart);
+      day.setDate(gridStart.getDate() + i);
+      if (day < start || day > end) {
+        cells += '<span class="heat-cell heat-empty" aria-hidden="true"></span>';
+        continue;
+      }
+      var key = STORE.dateKey(day);
+      var count = Number(byDay[key] && byDay[key].questions) || 0;
+      total += count;
+      if (count) activeDays++;
+      var level = count === 0 ? '' : count <= 3 ? ' l1' : count <= 7 ? ' l2' : count <= 14 ? ' l3' : ' l4';
+      var label = count + (count === 1 ? ' question' : ' questions') + ' on ' +
+        day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+      cells += '<span class="heat-cell' + level + (key === todayKey ? ' today' : '') + '" title="' + esc(label) + '"></span>';
     }
-    return '<section class="card heat-wrap"><div class="panel-head"><div><p class="eyebrow">Habit</p><h2 class="panel-title">Last 12 weeks</h2></div>' +
-      '<span class="panel-meta">' + total + ' questions · ' + activeDays + ' active days</span></div>' +
-      '<div class="heatmap">' + cells + '</div>' +
-      '<div class="heat-legend"><span>Less</span><span class="heat-cell"></span><span class="heat-cell l1"></span><span class="heat-cell l2"></span><span class="heat-cell l3"></span><span class="heat-cell l4"></span><span>More</span></div></section>';
+
+    var months = '';
+    var lastMonth = -1;
+    for (var w = 0; w < weeks; w++) {
+      var weekStart = new Date(gridStart);
+      weekStart.setDate(gridStart.getDate() + w * 7);
+      var monthDate = weekStart < start ? start : weekStart;
+      if (monthDate > end) break;
+      if (monthDate.getMonth() !== lastMonth) {
+        months += '<span class="heat-month" style="left:' + (w * HEAT_STEP) + 'px">' + HEAT_MONTHS[monthDate.getMonth()] + '</span>';
+        lastMonth = monthDate.getMonth();
+      }
+    }
+
+    var rangeLabel = start.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) + ' – ' +
+      end.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+    var summary = total.toLocaleString() + ' question' + (total === 1 ? '' : 's') + ' answered over the last year, ' +
+      activeDays + ' active day' + (activeDays === 1 ? '' : 's') + '.';
+
+    return '<section class="card heat-wrap"><div class="panel-head"><div><p class="eyebrow">Activity</p><h2 class="panel-title">The last year</h2></div>' +
+      '<span class="panel-meta">' + total.toLocaleString() + ' questions · ' + activeDays + ' active days</span></div>' +
+      '<div class="heat-scroll"><div class="heat-body"><div class="heat-days" aria-hidden="true">' +
+        HEAT_WEEKDAYS.map(function (name) { return '<span class="heat-day-label">' + name + '</span>'; }).join('') +
+      '</div><div class="heat-canvas"><div class="heat-months" aria-hidden="true">' + months + '</div>' +
+      '<div class="heatmap" role="img" aria-label="' + esc(summary) + '">' + cells + '</div></div></div></div>' +
+      '<div class="heat-foot"><p class="heat-note">' + esc(rangeLabel) + ' · synced from your Neon account</p>' +
+      '<div class="heat-legend"><span>Less</span><span class="heat-cell"></span><span class="heat-cell l1"></span><span class="heat-cell l2"></span><span class="heat-cell l3"></span><span class="heat-cell l4"></span><span>More</span></div></div>' +
+      (total ? '' : '<p class="heat-empty-note">No questions in this window yet. Answer one today and the first square fills in.</p>') +
+      '</section>';
   }
 
   /* ---------------- settings ---------------- */
@@ -755,8 +916,8 @@
 
   function accountHTML() {
     var created = user.createdAt ? new Date(user.createdAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '—';
-    var avatar = state.profileImageUrl
-      ? '<img src="' + esc(state.profileImageUrl) + '" alt="">'
+    var avatar = user.avatarUrl
+      ? '<img src="' + esc(user.avatarUrl) + '" alt="">'
       : esc(user.initials);
     return pageHead('Account', 'Your profile and account details.', '') +
       '<section class="card settings-card account-card">' +
@@ -788,6 +949,7 @@
     var html;
     switch (route.view) {
       case 'courses': html = route.param ? courseDetailHTML(route.param) : courseLibraryHTML(); break;
+      case 'my-courses': html = myCoursesHTML(); break;
       case 'practice': html = practiceHTML(route); break;
       case 'progress': html = progressHTML(); break;
       case 'settings': html = settingsHTML(); break;
@@ -800,6 +962,7 @@
   }
 
   function bindView(route) {
+    if (route.view === 'progress') loadActivity();
     if (route.view === 'practice' && !state.session) {
       var courseSelect = document.getElementById('practiceCourse');
       var unitSelect = document.getElementById('practiceUnit');
@@ -954,6 +1117,15 @@
       return;
     }
 
+    if (action === 'archive-course') {
+      var archived = target.getAttribute('data-archived') === '1';
+      STORE.archiveCourse(target.getAttribute('data-course'), !archived);
+      stats = STORE.stats();
+      render();
+      toast(archived ? 'Course restored to in progress.' : 'Course archived.');
+      return;
+    }
+
     if (action === 'goal') {
       STORE.setDailyGoal(Number(target.getAttribute('data-goal')));
       stats = STORE.stats();
@@ -965,6 +1137,8 @@
     if (action === 'reset') {
       if (window.confirm('Reset all progress for this account? Courses, answers and sessions will be cleared. This cannot be undone.')) {
         STORE.resetProgress();
+        state.activity = { days: [] };
+        state.activityStatus = 'ready';
         stats = STORE.stats();
         render();
         toast('Progress reset.');
@@ -975,7 +1149,7 @@
     if (action === 'delete') {
       if (window.confirm('Delete this account and all of its progress? This cannot be undone.')) {
         var deleted = await STORE.deleteAccount();
-        if (deleted.ok) location.replace('../signup/');
+        if (deleted.ok) location.replace('/signup/');
         else toast(deleted.error || 'Your account could not be deleted.');
       }
       return;
@@ -983,7 +1157,7 @@
 
     if (action === 'signout') {
       await STORE.signOut();
-      location.replace('../login/');
+      location.replace('/login/');
     }
   });
 
@@ -999,20 +1173,74 @@
     toast('Name updated.');
   });
 
-  view.addEventListener('change', function (event) {
+  view.addEventListener('change', async function (event) {
     var input = event.target;
     if (input.id !== 'profilePicture' || !input.files || !input.files[0]) return;
     var file = input.files[0];
-    if (!file.type.startsWith('image/')) {
-      toast('Choose an image file.');
+    input.value = '';
+    var result = await STORE.uploadAvatar(file);
+    if (!result.ok) {
+      toast(result.error || 'Your profile picture could not be uploaded.');
       return;
     }
-    if (state.profileImageUrl) URL.revokeObjectURL(state.profileImageUrl);
-    state.profileImageUrl = URL.createObjectURL(file);
+    user = result.user || STORE.currentUser();
     render();
+    toast('Profile picture updated.');
   });
 
+  function closeCourseMenus() {
+    sidebar.querySelectorAll('.sidebar-course-row.open').forEach(function (row) {
+      row.classList.remove('open', 'menu-up');
+      var trigger = row.querySelector('[data-action="course-menu"]');
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  var menuScrollGuardUntil = 0;
+
+  function openCourseMenu(row, trigger) {
+    closeCourseMenus();
+    row.classList.add('open');
+    trigger.setAttribute('aria-expanded', 'true');
+    var menu = row.querySelector('.course-menu');
+    var scroller = sidebar.querySelector('.sidebar-scroll');
+    if (!menu || !scroller) return;
+    var rowRect = row.getBoundingClientRect();
+    var scrollerRect = scroller.getBoundingClientRect();
+    var spaceBelow = scrollerRect.bottom - rowRect.bottom;
+    var spaceAbove = rowRect.top - scrollerRect.top;
+    if (menu.offsetHeight > spaceBelow && spaceAbove > spaceBelow) row.classList.add('menu-up');
+    menu.scrollIntoView({ block: 'nearest' });
+    menuScrollGuardUntil = Date.now() + 200;
+    var first = menu.querySelector('[role="menuitem"]');
+    if (first) first.focus({ preventScroll: true });
+  }
+
   sidebar.addEventListener('click', async function (event) {
+    var menuTrigger = event.target.closest('[data-action="course-menu"]');
+    if (menuTrigger) {
+      event.preventDefault();
+      var menuRow = menuTrigger.closest('.sidebar-course-row');
+      if (menuRow.classList.contains('open')) closeCourseMenus();
+      else openCourseMenu(menuRow, menuTrigger);
+      return;
+    }
+    var removeCourse = event.target.closest('[data-action="remove-course"]');
+    if (removeCourse) {
+      event.preventDefault();
+      STORE.pinCourse(removeCourse.getAttribute('data-course'), false);
+      render();
+      toast('Removed from My Courses.');
+      return;
+    }
+    var archiveCourse = event.target.closest('[data-action="archive-course"]');
+    if (archiveCourse) {
+      event.preventDefault();
+      STORE.archiveCourse(archiveCourse.getAttribute('data-course'), true);
+      render();
+      toast('Course archived.');
+      return;
+    }
     if (event.target.closest('a')) {
       sidebar.classList.remove('open');
       scrim.classList.remove('show');
@@ -1020,11 +1248,59 @@
     if (event.target.closest('[data-action="signout"]')) {
       event.preventDefault();
       await STORE.signOut();
-      location.replace('../login/');
+      location.replace('/login/');
     }
   });
 
+  sidebar.addEventListener('scroll', function () {
+    if (Date.now() < menuScrollGuardUntil) return;
+    closeCourseMenus();
+  }, true);
+
+  sidebar.addEventListener('focusout', function (event) {
+    var row = event.target.closest('.sidebar-course-row');
+    if (!row || row.contains(event.relatedTarget)) return;
+    closeCourseMenus();
+  });
+
+  sidebar.addEventListener('keydown', function (event) {
+    var trigger = event.target.closest('[data-action="course-menu"]');
+    var row = event.target.closest('.sidebar-course-row');
+    if (!row) return;
+    if (event.key === 'ArrowDown' && trigger) {
+      event.preventDefault();
+      openCourseMenu(row, trigger);
+      return;
+    }
+    if (!row.classList.contains('open')) return;
+    if (event.key === 'Escape') {
+      closeCourseMenus();
+      trigger = row.querySelector('[data-action="course-menu"]');
+      if (trigger) trigger.focus();
+      return;
+    }
+    var items = Array.prototype.slice.call(row.querySelectorAll('.course-menu [role="menuitem"]'));
+    if (!items.length) return;
+    var index = items.indexOf(document.activeElement);
+    var next = null;
+    if (event.key === 'ArrowDown') next = index < 0 ? items[0] : items[(index + 1) % items.length];
+    else if (event.key === 'ArrowUp') next = index < 0 ? items[items.length - 1] : items[(index - 1 + items.length) % items.length];
+    else if (event.key === 'Home') next = items[0];
+    else if (event.key === 'End') next = items[items.length - 1];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  });
+
   document.addEventListener('click', function (event) {
+    if (event.defaultPrevented) return;
+    var routeLink = event.target.closest('a[href^="#/"]');
+    if (routeLink) {
+      event.preventDefault();
+      go(routeLink.getAttribute('href'));
+      return;
+    }
+    if (!event.target.closest('.sidebar-course-row')) closeCourseMenus();
     if (event.target.closest('[data-menu]')) {
       sidebar.classList.add('open');
       scrim.classList.add('show');
@@ -1035,13 +1311,24 @@
     }
   });
 
-  window.addEventListener('hashchange', function () {
+  function renderAfterNavigation() {
     sidebar.classList.remove('open');
     scrim.classList.remove('show');
     if (state.session && state.session.done && parseHash().view === 'practice') state.session = null;
     render();
+  }
+
+  window.addEventListener('popstate', renderAfterNavigation);
+  window.addEventListener('hashchange', function () {
+    if (!location.hash) return;
+    var path = routePath(parseHash());
+    history.replaceState(null, '', path);
+    renderAfterNavigation();
   });
 
+  if (location.hash.indexOf('#/') === 0) {
+    history.replaceState(null, '', routePath(parseHash()));
+  }
   render();
   }
 
@@ -1049,13 +1336,13 @@
     user = STORE.currentUser();
     if (!user) {
       var next = location.pathname + (location.hash || '');
-      location.replace('../login/?next=' + encodeURIComponent(next));
+      location.replace('/login/?next=' + encodeURIComponent(next));
       return;
     }
     stats = STORE.stats();
     startApp();
   }).catch(function () {
     var next = location.pathname + (location.hash || '');
-    location.replace('../login/?next=' + encodeURIComponent(next));
+    location.replace('/login/?next=' + encodeURIComponent(next));
   });
 })();

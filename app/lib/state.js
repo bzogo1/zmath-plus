@@ -1,4 +1,5 @@
 import { requireSql } from './db.js';
+import { deleteUserAvatars } from './storage.js';
 
 export function blankProgress() {
   return {
@@ -48,6 +49,7 @@ export function publicUser(authUser, profile) {
     email: authUser.email || profile?.email || '',
     createdAt: authUser.createdAt || profile?.created_at || null,
     initials: initials(name),
+    avatarUrl: profile?.avatar_key ? '/api/me/avatar/' : '',
   };
 }
 
@@ -62,7 +64,7 @@ export async function ensureProfile(authUser) {
        set email = excluded.email,
            display_name = excluded.display_name,
            updated_at = now()
-     returning user_id, email, display_name, created_at, updated_at`,
+     returning user_id, email, display_name, avatar_key, created_at, updated_at`,
     [authUser.id, email, name]
   );
   return rows[0] || null;
@@ -71,7 +73,7 @@ export async function ensureProfile(authUser) {
 export async function getProfile(authUser) {
   const sql = requireSql();
   const rows = await sql.query(
-    'select user_id, email, display_name, created_at, updated_at from app.user_profiles where user_id = $1 limit 1',
+    'select user_id, email, display_name, avatar_key, created_at, updated_at from app.user_profiles where user_id = $1 limit 1',
     [authUser.id]
   );
   return rows[0] || null;
@@ -122,6 +124,36 @@ export async function saveState(authUser, body = {}) {
   return { ok: true };
 }
 
+export async function getActivity(authUser, start, end) {
+  const sql = requireSql();
+  const rows = await sql.query(
+    `select d.day_key as date,
+            coalesce(nullif(d.day_value->>'questions', '')::int, 0) as questions,
+            coalesce(nullif(d.day_value->>'correct', '')::int, 0) as correct,
+            coalesce(nullif(d.day_value->>'minutes', '')::numeric, 0) as minutes,
+            coalesce(nullif(d.day_value->>'sessions', '')::int, 0) as sessions
+       from app.user_progress up
+       cross join lateral jsonb_each(
+         case
+           when jsonb_typeof(up.data->'days') = 'object' then up.data->'days'
+           else '{}'::jsonb
+         end
+       ) as d(day_key, day_value)
+      where up.user_id = $1
+        and d.day_key >= $2
+        and d.day_key <= $3
+      order by d.day_key asc`,
+    [authUser.id, start, end]
+  );
+  return rows.map((row) => ({
+    date: row.date,
+    questions: Number(row.questions) || 0,
+    correct: Number(row.correct) || 0,
+    minutes: Number(row.minutes) || 0,
+    sessions: Number(row.sessions) || 0,
+  }));
+}
+
 export async function updateProfile(authUser, name) {
   const clean = String(name || '').trim();
   if (clean.length < 2) return { ok: false, error: 'Enter at least 2 characters.' };
@@ -139,6 +171,7 @@ export async function updateProfile(authUser, name) {
 
 export async function deleteUserData(authUser) {
   const sql = requireSql();
+  await deleteUserAvatars(authUser.id);
   await sql.query('delete from app.user_progress where user_id = $1', [authUser.id]);
   await sql.query('delete from app.user_settings where user_id = $1', [authUser.id]);
   await sql.query('delete from app.user_profiles where user_id = $1', [authUser.id]);

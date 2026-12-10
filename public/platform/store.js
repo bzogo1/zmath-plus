@@ -433,6 +433,68 @@
     return { ok: true, user: state.user };
   }
 
+  function canvasToBlob(canvas, type, quality) {
+    return new Promise(function (resolve) {
+      canvas.toBlob(resolve, type, quality);
+    });
+  }
+
+  async function compressAvatar(file) {
+    if (!file || !file.type || file.type.indexOf('image/') !== 0) {
+      throw new Error('Choose an image file.');
+    }
+    var url = URL.createObjectURL(file);
+    try {
+      var img = await new Promise(function (resolve, reject) {
+        var image = new Image();
+        image.onload = function () { resolve(image); };
+        image.onerror = function () { reject(new Error('That image could not be read.')); };
+        image.src = url;
+      });
+      var max = 512;
+      var scale = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      var blob = await canvasToBlob(canvas, 'image/webp', 0.85);
+      if (!blob || blob.type !== 'image/webp') {
+        blob = await canvasToBlob(canvas, 'image/jpeg', 0.85);
+      }
+      if (!blob) throw new Error('That image could not be processed.');
+      return blob;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function uploadAvatar(file) {
+    if (!state.user) return { ok: false, error: 'You are not signed in.' };
+    var blob;
+    try {
+      blob = await compressAvatar(file);
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : 'That image could not be read.' };
+    }
+    var result = await api('/api/me/avatar/', {
+      method: 'POST',
+      headers: { 'content-type': blob.type || 'image/jpeg' },
+      body: blob,
+    });
+    if (!result.ok) return { ok: false, error: authError(result.data, 'Your profile picture could not be uploaded.') };
+    if (result.data && result.data.user) applyRemote(result.data);
+    return { ok: true, user: state.user };
+  }
+
+  async function removeAvatar() {
+    if (!state.user) return { ok: false, error: 'You are not signed in.' };
+    var result = await api('/api/me/avatar/', { method: 'DELETE', body: '{}' });
+    if (!result.ok) return { ok: false, error: authError(result.data, 'Your profile picture could not be removed.') };
+    if (result.data && result.data.user) applyRemote(result.data);
+    return { ok: true, user: state.user };
+  }
+
   async function deleteAccount() {
     if (!state.user) return { ok: false, error: 'You are not signed in.' };
     var result = await api('/api/me/', { method: 'DELETE' });
@@ -442,6 +504,16 @@
     state.ready = true;
     state.remoteAvailable = true;
     return { ok: true };
+  }
+
+  async function activity(start, end) {
+    if (!state.user) return null;
+    var query = start && end
+      ? '?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end)
+      : '';
+    var result = await api('/api/activity/' + query);
+    if (!result.ok || !result.data || !Array.isArray(result.data.days)) return null;
+    return result.data;
   }
 
   function currentUser() {
@@ -468,6 +540,7 @@
     var course = progress.courses[courseId] || {};
     var at = nowISO();
     course.pinned = true;
+    course.archived = false;
     course.opened = (course.opened || 0) + 1;
     course.openedAt = course.openedAt || at;
     course.lastAt = at;
@@ -489,7 +562,18 @@
     var progress = state.progress;
     var course = progress.courses[courseId] || { units: {} };
     course.pinned = pinned !== false;
+    if (course.pinned) course.archived = false;
     if (!course.openedAt) course.openedAt = nowISO();
+    progress.courses[courseId] = course;
+    persist();
+  }
+
+  function archiveCourse(courseId, archived) {
+    if (!state.user || !courseId) return;
+    var progress = state.progress;
+    var course = progress.courses[courseId] || { units: {} };
+    course.archived = archived !== false;
+    course.pinned = !course.archived;
     progress.courses[courseId] = course;
     persist();
   }
@@ -505,6 +589,7 @@
     unit.doneAt = unit.done ? nowISO() : null;
     course.units[unitId] = unit;
     course.pinned = true;
+    course.archived = false;
     progress.courses[courseId] = course;
     persist();
   }
@@ -526,6 +611,7 @@
       course.correct = (course.correct || 0) + (info.correct ? 1 : 0);
       course.lastAt = at;
       course.pinned = true;
+      course.archived = false;
       if (info.unitId) {
         var unit = course.units[info.unitId] || {};
         unit.attempts = (unit.attempts || 0) + 1;
@@ -644,9 +730,10 @@
         minutes: course.minutes || 0,
         lastAt: course.lastAt || null,
         pinned: !!course.pinned,
+        archived: !!course.archived,
         units: course.units || {},
       };
-      if (!lastCourse || (course.lastAt || '') > (courses[lastCourse].lastAt || '')) lastCourse = id;
+      if (!course.archived && (!lastCourse || (course.lastAt || '') > (courses[lastCourse].lastAt || ''))) lastCourse = id;
     });
 
     return {
@@ -729,11 +816,15 @@
     signInWithGoogle: signInWithGoogle,
     signOut: signOut,
     updateProfile: updateProfile,
+    uploadAvatar: uploadAvatar,
+    removeAvatar: removeAvatar,
     deleteAccount: deleteAccount,
     getProgress: getProgress,
+    activity: activity,
     saveProgress: saveProgress,
     touchCourse: touchCourse,
     pinCourse: pinCourse,
+    archiveCourse: archiveCourse,
     markUnitDone: markUnitDone,
     recordAnswer: recordAnswer,
     recordSession: recordSession,

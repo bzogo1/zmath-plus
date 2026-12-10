@@ -79,6 +79,16 @@ async function resolve(slug, pathname) {
   const rel = Array.isArray(slug) ? slug.join('/') : slug || '';
   const clean = rel.replace(/^\/+|\/+$/g, '');
 
+  const legacyRoute = clean.match(/^dashboard\/(overview|courses|practice|progress|settings|account|my-courses)(?:\/(.*))?$/);
+  if (legacyRoute) {
+    const view = legacyRoute[1] === 'overview' ? 'dashboard' : legacyRoute[1];
+    const suffix = legacyRoute[2] ? `/${legacyRoute[2]}` : '';
+    return new Response(null, {
+      status: 308,
+      headers: { location: `/${view}${suffix}` },
+    });
+  }
+
   // Static assets (JS, CSS, images, PDFs, ...) are served from public/.
   if (clean) {
     const assetPath = safeJoin(PUBLIC_DIR, clean);
@@ -103,6 +113,14 @@ async function resolve(slug, pathname) {
     if (filePath && (await isFile(filePath))) {
       return serveHtml(filePath, pathname);
     }
+  }
+
+  if (
+    clean === 'dashboard' ||
+    /^(courses|practice)(\/[^/]+)*$/.test(clean) ||
+    /^(progress|settings|account|my-courses)$/.test(clean)
+  ) {
+    return serveHtml(path.join(SITE_DIR, 'dashboard', 'index.html'), pathname);
   }
 
   return new Response('Not found', { status: 404 });

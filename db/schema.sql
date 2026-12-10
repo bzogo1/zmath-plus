@@ -4,6 +4,7 @@ create table if not exists app.user_profiles (
   user_id text primary key,
   email text not null,
   display_name text not null,
+  avatar_key text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
