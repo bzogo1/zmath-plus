@@ -2,3 +2,4 @@ node_modules/
 .next/
 .neon
 .env.local
+.vercel

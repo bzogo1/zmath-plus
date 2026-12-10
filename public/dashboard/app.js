@@ -22,6 +22,7 @@
     filter: 'All',
     practice: { course: 'algebra-1', unit: 'all', length: 10 },
     session: null,
+    profileImageUrl: '',
   };
 
   function startApp() {
@@ -31,6 +32,7 @@
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 16.5 19 18l1.5.5-1.5.5-.5 1.5-.5-1.5L16.5 18l1.5-.5z"/></svg>',
     chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
     flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4 0 6.5-2.4 6.5-5.8 0-3.2-2.3-5.5-4.2-7.7-.6 2-1.6 3-2.8 3.4C11.8 9 11 6 9 3.5c.2 3.4-3.5 5.8-3.5 10.7C5.5 18.6 8 22 12 22z"/></svg>',
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>',
@@ -164,11 +166,12 @@
         navItem('#/courses', 'book', 'Courses', active === 'courses') +
         navItem('#/practice', 'spark', 'Practice', active === 'practice', '∞') +
         navItem('#/progress', 'chart', 'Progress', active === 'progress') +
-        '<p class="nav-label">My courses</p>' +
+        navItem(siteUrl(''), 'book', 'All course books', false) +
+        '<p class="nav-label">My Courses</p>' +
         courseLinks +
         '<p class="nav-label">Settings</p>' +
-        navItem('#/settings', 'gear', 'Account &amp; goals', active === 'settings') +
-        navItem(siteUrl(''), 'book', 'All course books', false) +
+        navItem('#/settings', 'gear', 'Settings', active === 'settings') +
+        navItem('#/account', 'user', 'Account', active === 'account') +
       '</div>' +
       '<div class="sidebar-foot">' +
         '<div class="sidebar-user">' +
@@ -189,7 +192,9 @@
     } else if (route.view === 'progress') {
       crumb = 'Progress';
     } else if (route.view === 'settings') {
-      crumb = 'Account & goals';
+      crumb = 'Settings';
+    } else if (route.view === 'account') {
+      crumb = 'Account';
     }
     titleEl.textContent = crumb;
     actionsEl.innerHTML =
@@ -671,7 +676,7 @@
         '<td class="num ' + (pct >= 70 ? 'ok' : 'bad') + '">' + pct + '%</td><td class="num">' + fmtTime(s.seconds) + '</td></tr>';
     }).join('') : '<tr><td colspan="5" style="color:var(--muted);font-style:italic">No finished sessions yet.</td></tr>';
 
-    return pageHead('Progress', 'The honest version: questions answered, units opened, days you showed up. No grades, just evidence.', '<button class="btn btn-ghost" type="button" data-action="export">Export data</button>') +
+    return pageHead('Progress', 'The honest version: questions answered, units opened, days you showed up. No grades, just evidence.', '') +
       '<div class="stat-grid">' +
         statCard('check', 'Questions answered', String(stats.questions), stats.correct + ' correct · ' + stats.accuracy + '% accuracy') +
         statCard('flame', 'Current streak', stats.streak + '<small> day' + (stats.streak === 1 ? '' : 's') + '</small>', 'Longest is not tracked — yet.') +
@@ -708,33 +713,33 @@
 
   /* ---------------- settings ---------------- */
   function settingsHTML() {
-    var created = user.createdAt ? new Date(user.createdAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '—';
     var goals = [10, 20, 30, 50].map(function (n) {
       return '<button class="seg-btn' + (stats.goal === n ? ' on' : '') + '" type="button" data-action="goal" data-goal="' + n + '">' + n + ' / day</button>';
     }).join('');
-    return pageHead('Account &amp; goals', 'Your account and learning data are saved to Neon, so progress follows you across devices.', '') +
+    return pageHead('Settings', 'Adjust your learning goals and manage your saved data.', '') +
       '<div class="settings-grid">' +
         '<div>' +
-          '<section class="card settings-card">' +
-            '<h2>Profile</h2><p class="hint">This name appears on your dashboard.</p>' +
-            '<div class="profile-line"><span class="avatar">' + esc(user.initials) + '</span><div><b>' + esc(user.name) + '</b><span>' + esc(user.email) + '</span></div></div>' +
-            '<form id="profileForm">' +
-              '<label class="field"><span>Display name</span><input class="input" id="profileName" name="name" type="text" value="' + esc(user.name) + '" autocomplete="name" required></label>' +
-              '<label class="field"><span>Email</span><input class="input" type="email" value="' + esc(user.email) + '" disabled></label>' +
-              '<button class="btn" type="submit">Save name</button>' +
-            '</form>' +
-            '<p class="note">Member since ' + created + '.</p>' +
-          '</section>' +
           '<section class="card settings-card">' +
             '<h2>Daily goal</h2><p class="hint">Questions, not minutes. Pick something you will actually do on a bad day.</p>' +
             '<div class="goal-options">' + goals + '</div>' +
             '<p class="note">Current goal: ' + stats.goal + ' questions a day. You have answered ' + stats.today.questions + ' today.</p>' +
           '</section>' +
+          '<section class="card settings-card">' +
+            '<h2>Integrations</h2><p class="hint">Manage connected accounts and sign-in options.</p>' +
+            '<button class="google-signin-btn" type="button">' +
+              '<svg class="google-signin-icon" viewBox="0 0 18 18" aria-hidden="true">' +
+                '<path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.482h4.844a4.14 4.14 0 0 1-1.797 2.716v2.259h2.908c1.702-1.567 2.685-3.875 2.685-6.616z"/>' +
+                '<path fill="#34A853" d="M9 18c2.43 0 4.468-.806 5.955-2.179l-2.908-2.259c-.806.54-1.836.86-3.047.86-2.344 0-4.328-1.583-5.037-3.71H.956v2.332A9 9 0 0 0 9 18z"/>' +
+                '<path fill="#FBBC05" d="M3.963 10.712A5.41 5.41 0 0 1 3.672 9c0-.594.102-1.17.291-1.712V4.956H.956A9 9 0 0 0 0 9c0 1.452.348 2.827.956 4.044l3.007-2.332z"/>' +
+                '<path fill="#EA4335" d="M9 3.578c1.321 0 2.507.454 3.44 1.345l2.582-2.582C13.464.891 11.426 0 9 0A9 9 0 0 0 .956 4.956l3.007 2.332C4.672 5.161 6.656 3.578 9 3.578z"/>' +
+              '</svg>' +
+              '<span>Continue with Google</span>' +
+            '</button>' +
+          '</section>' +
         '</div>' +
         '<div>' +
           '<section class="card settings-card">' +
             '<h2>Your data</h2><p class="hint">Progress and settings are stored in Neon for this account.</p>' +
-            '<div class="setting-row"><div><b>Export progress</b><span>A JSON file with your courses, sessions and daily activity.</span></div><button class="btn btn-ghost btn-sm" type="button" data-action="export">Export</button></div>' +
             '<div class="setting-row"><div><b>Reset progress</b><span>Clears every course, answer and session. Keeps the account.</span></div><button class="btn btn-danger btn-sm" type="button" data-action="reset">Reset</button></div>' +
             '<div class="setting-row"><div><b>Sign out</b><span>Your progress stays saved to your account.</span></div><button class="btn btn-ghost btn-sm" type="button" data-action="signout">' + ICONS.logout + 'Sign out</button></div>' +
             '<div class="setting-row"><div><b>Delete account</b><span>Removes the account and all of its saved progress.</span></div><button class="btn btn-danger btn-sm" type="button" data-action="delete">Delete</button></div>' +
@@ -746,6 +751,29 @@
           '</section>' +
         '</div>' +
       '</div>';
+  }
+
+  function accountHTML() {
+    var created = user.createdAt ? new Date(user.createdAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '—';
+    var avatar = state.profileImageUrl
+      ? '<img src="' + esc(state.profileImageUrl) + '" alt="">'
+      : esc(user.initials);
+    return pageHead('Account', 'Your profile and account details.', '') +
+      '<section class="card settings-card account-card">' +
+        '<div class="account-profile-head">' +
+          '<button class="profile-avatar-upload" type="button" data-action="upload-avatar" title="Upload profile picture" aria-label="Upload profile picture">' +
+            '<span class="avatar account-avatar">' + avatar + '</span><span class="avatar-upload-label">Upload?</span>' +
+          '</button>' +
+          '<div><h2>' + esc(user.name) + '</h2><p>' + esc(user.email) + '</p></div>' +
+        '</div>' +
+        '<input class="visually-hidden" id="profilePicture" type="file" accept="image/*" aria-label="Choose a profile picture" tabindex="-1">' +
+        '<form id="profileForm">' +
+          '<label class="field"><span>Display name</span><input class="input" id="profileName" name="name" type="text" value="' + esc(user.name) + '" autocomplete="name" required></label>' +
+          '<label class="field"><span>Email</span><input class="input" type="email" value="' + esc(user.email) + '" disabled></label>' +
+          '<button class="btn" type="submit">Save name</button>' +
+        '</form>' +
+        '<p class="note">Member since ' + created + '.</p>' +
+      '</section>';
   }
 
   /* ---------------- render ---------------- */
@@ -763,6 +791,7 @@
       case 'practice': html = practiceHTML(route); break;
       case 'progress': html = progressHTML(); break;
       case 'settings': html = settingsHTML(); break;
+      case 'account': html = accountHTML(); break;
       default: html = overviewHTML();
     }
     view.innerHTML = html;
@@ -801,24 +830,6 @@
     }
   }
 
-  function downloadProgress() {
-    try {
-      var data = JSON.stringify(STORE.exportData(), null, 2);
-      var blob = new Blob([data], { type: 'application/json' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = 'z-math-progress.json';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-      toast('Progress exported.');
-    } catch (e) {
-      toast('Export failed in this browser.');
-    }
-  }
-
   /* ---------------- events ---------------- */
   view.addEventListener('click', async function (event) {
     var target = event.target.closest('[data-action]');
@@ -829,6 +840,12 @@
       var courseId = target.getAttribute('data-course');
       var unitId = target.getAttribute('data-unit');
       if (courseId) STORE.touchCourse(courseId, unitId || null);
+      return;
+    }
+
+    if (action === 'upload-avatar') {
+      var fileInput = document.getElementById('profilePicture');
+      if (fileInput) fileInput.click();
       return;
     }
 
@@ -945,11 +962,6 @@
       return;
     }
 
-    if (action === 'export') {
-      downloadProgress();
-      return;
-    }
-
     if (action === 'reset') {
       if (window.confirm('Reset all progress for this account? Courses, answers and sessions will be cleared. This cannot be undone.')) {
         STORE.resetProgress();
@@ -985,6 +997,19 @@
     stats = STORE.stats();
     render();
     toast('Name updated.');
+  });
+
+  view.addEventListener('change', function (event) {
+    var input = event.target;
+    if (input.id !== 'profilePicture' || !input.files || !input.files[0]) return;
+    var file = input.files[0];
+    if (!file.type.startsWith('image/')) {
+      toast('Choose an image file.');
+      return;
+    }
+    if (state.profileImageUrl) URL.revokeObjectURL(state.profileImageUrl);
+    state.profileImageUrl = URL.createObjectURL(file);
+    render();
   });
 
   sidebar.addEventListener('click', async function (event) {

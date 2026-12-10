@@ -55,7 +55,7 @@ export const SITE_NAV_STYLE = `<style id="zsitebar-style">
 #zsitebar .zsitebar-brand{flex:none;display:inline-flex;align-items:center;font-size:22px;font-weight:800;letter-spacing:-.4px;white-space:nowrap}
 #zsitebar .zsitebar-brand .z{display:inline-block;background:#111;color:#fff;border-radius:4px;padding:0 .2em;margin-right:.05em;line-height:1.2}
 #zsitebar .zsitebar-sep{flex:none;width:1px;height:22px;background:#111;opacity:.3}
-#zsitebar .zsitebar-links{display:flex;align-items:center;gap:1px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;padding:1px 0}
+#zsitebar .zsitebar-links{display:flex;align-items:center;gap:1px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;padding:5px 0}
 #zsitebar .zsitebar-links::-webkit-scrollbar{display:none}
 #zsitebar .zsitebar-links a{flex:none;white-space:nowrap;padding:5px 10px;border-radius:999px;font-size:16px}
 #zsitebar .zsitebar-links a:hover{background:#eef1f4}
